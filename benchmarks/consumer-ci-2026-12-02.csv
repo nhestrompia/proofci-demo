@@ -1,0 +1,45 @@
+run,cohort,workload,sample,mode,action_seconds,job_start_delay_from_push_run_creation_s,verdict,verified,required_evaluated,image_resolve_verify_pull_seconds,docker_pull_seconds,check_base_seconds,verifier_total_seconds,extraction_seconds,equivalence_seconds,bridge_seconds,contract_seconds,vacuity_seconds,proofs_seconds,mutation_seconds,job_url
+46903161698,refactor/shared workspace,fastrand,1,cold,102.0,2.0,pass,1,1,75.3,68,23.8,22.4,1.6,,,8.1,,12.6,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021044
+46903161698,refactor/shared workspace,fastrand,1,warm,8.0,2.0,no report,0,0,6.8,0,0.1,,,,,,,,,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021044
+46903161698,refactor/shared workspace,semver,2,cold,91.0,115.0,blocked,0,1,60.5,54,26.5,25.2,2.1,,,9.5,,13.6,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021679
+46903161698,refactor/shared workspace,semver,2,warm,9.0,115.0,no report,0,0,5.6,0,0.1,,,,,,,,,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021679
+46903161698,refactor/shared workspace,ledger,1,cold,110.0,3.0,pass,4,4,79.5,73,27.7,26.4,4.7,,,7.4,,14.3,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021748
+46903161698,refactor/shared workspace,ledger,1,warm,7.0,3.0,no report,0,0,4.8,0,0.2,,,,,,,,,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021748
+46903161698,refactor/shared workspace,ts-real,1,cold,177.0,3.0,blocked,3,5,61.8,50,112.3,111.4,1.1,0.4,7.9,5.9,23.7,34.0,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021749
+46903161698,refactor/shared workspace,ts-real,1,warm,120.0,3.0,blocked,3,5,4.5,0,112.2,111.4,1.1,0.4,7.8,5.9,23.3,34.2,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021749
+46903161698,refactor/shared workspace,semver,1,cold,89.0,3.0,blocked,0,1,60.4,53,24.9,23.8,2.0,,,9.0,,12.8,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021782
+46903161698,refactor/shared workspace,semver,1,warm,8.0,3.0,no report,0,0,5.6,0,0.1,,,,,,,,,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021782
+46903161698,refactor/shared workspace,uniswap,2,cold,257.0,3.0,blocked,1,3,72.7,66,180.2,179.4,0.9,110.1,5.2,5.4,8.1,29.7,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021798
+46903161698,refactor/shared workspace,uniswap,2,warm,189.0,3.0,blocked,1,3,5.1,0,181.2,179.7,0.9,110.1,5.1,5.4,8.1,29.1,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021798
+46903161698,refactor/shared workspace,ledger,2,cold,98.0,3.0,pass,4,4,60.2,53,34.2,32.9,5.2,,,10.0,,17.7,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021811
+46903161698,refactor/shared workspace,ledger,2,warm,8.0,3.0,no report,0,0,6.1,0,0.2,,,,,,,,,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021811
+46903161698,refactor/shared workspace,ts-real,2,cold,166.0,109.0,blocked,3,5,54.1,49,109.3,108.4,1.1,0.4,7.7,5.8,22.5,33.0,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021847
+46903161698,refactor/shared workspace,ts-real,2,warm,116.0,109.0,blocked,3,5,3.8,0,109.8,108.9,1.1,0.4,7.7,5.8,22.8,33.4,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021847
+46903161698,refactor/shared workspace,fastrand,2,cold,112.0,3.0,pass,1,1,84.6,75,24.0,22.5,1.8,,,7.8,,12.8,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021927
+46903161698,refactor/shared workspace,fastrand,2,warm,7.0,3.0,no report,0,0,5.4,0,0.1,,,,,,,,,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538021927
+46903161698,refactor/shared workspace,uniswap,1,cold,217.0,3.0,blocked,1,3,43.6,31,166.1,158.1,0.8,104.6,3.9,3.8,6.5,21.8,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538022031
+46903161698,refactor/shared workspace,uniswap,1,warm,169.0,3.0,blocked,1,3,6.0,0,159.8,159.2,0.8,105.6,3.9,3.8,6.4,21.7,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46903161698/job/143538022031
+46904083256,isolated repeat,uniswap,2,cold,246.0,3.0,blocked,3,3,55.9,52,187.8,186.8,1.3,120.2,6.2,6.3,10.4,14.3,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339448
+46904083256,isolated repeat,uniswap,2,warm,193.0,3.0,blocked,3,3,4.2,0,185.8,184.9,1.2,120.1,6.3,6.3,10.3,14.3,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339448
+46904083256,isolated repeat,ledger,2,cold,82.0,6.0,pass,4,4,46.5,32,29.9,21.8,3.8,,,6.2,,11.8,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339537
+46904083256,isolated repeat,ledger,2,warm,31.0,6.0,pass,4,4,6.8,0,22.3,21.6,3.8,,,6.2,,11.6,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339537
+46904083256,isolated repeat,semver,1,cold,76.0,3.0,blocked,0,1,45.3,32,23.7,15.7,1.5,,,5.9,,8.3,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339689
+46904083256,isolated repeat,semver,1,warm,25.0,3.0,blocked,0,1,6.7,0,16.2,15.5,1.5,,,5.9,,8.1,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339689
+46904083256,isolated repeat,fastrand,1,cold,77.0,135.0,pass,1,1,45.2,31,25.1,16.9,1.3,,,5.9,,9.7,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339710
+46904083256,isolated repeat,fastrand,1,warm,24.0,135.0,pass,1,1,4.1,0,18.3,17.2,1.3,,,6.1,,9.8,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339710
+46904083256,isolated repeat,semver,2,cold,86.0,135.0,blocked,0,1,62.8,54,20.1,19.0,1.8,,,7.1,,10.1,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339879
+46904083256,isolated repeat,semver,2,warm,36.0,135.0,blocked,0,1,12.6,0,20.0,19.0,1.8,,,7.1,,10.1,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339879
+46904083256,isolated repeat,fastrand,2,cold,86.0,4.0,pass,1,1,53.0,40,24.7,16.4,1.3,,,5.7,,9.5,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339992
+46904083256,isolated repeat,fastrand,2,warm,25.0,4.0,pass,1,1,4.9,0,17.1,16.2,1.3,,,5.6,,9.2,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541339992
+46904083256,isolated repeat,ledger,1,cold,80.0,28.0,pass,4,4,42.0,30,29.3,21.4,3.8,,,6.0,,11.5,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541340839
+46904083256,isolated repeat,ledger,1,warm,31.0,28.0,pass,4,4,5.5,0,22.6,21.8,3.8,,,6.2,,11.8,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541340839
+46904083256,isolated repeat,uniswap,1,cold,205.0,135.0,pass,3,3,44.1,31,153.6,146.5,0.8,105.1,4.0,3.9,6.6,9.4,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541341290
+46904083256,isolated repeat,uniswap,1,warm,152.0,135.0,pass,3,3,3.8,0,147.1,146.5,0.8,105.0,3.9,3.8,6.6,9.3,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541341290
+46904083256,isolated repeat,ts-real,1,cold,127.0,135.0,pass,5,5,52.9,40,66.2,58.6,0.7,0.3,5.1,3.8,14.2,9.1,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541341466
+46904083256,isolated repeat,ts-real,1,warm,68.0,135.0,pass,5,5,5.3,0,60.0,59.4,0.7,0.3,5.2,3.8,14.3,9.3,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541341466
+46904083256,isolated repeat,ts-real,2,cold,120.0,135.0,pass,5,5,46.1,31,67.1,59.3,0.7,0.3,5.5,3.8,14.4,9.3,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541341662
+46904083256,isolated repeat,ts-real,2,warm,66.0,135.0,pass,5,5,4.6,0,59.1,58.5,0.7,0.3,5.1,3.8,14.2,9.1,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904083256/job/143541341662
+46904599205,semver corrected proof,semver,1,cold,91.0,3.0,pass,1,1,69.3,63,18.2,17.0,1.5,,,6.9,,8.7,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904599205/job/143543208103
+46904599205,semver corrected proof,semver,1,warm,25.0,3.0,pass,1,1,4.4,0,18.0,16.9,1.4,,,6.8,,8.7,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904599205/job/143543208103
+46904599205,semver corrected proof,semver,2,cold,96.0,15.0,pass,1,1,71.9,66,22.0,20.6,1.9,,,8.2,,10.6,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904599205/job/143543209042
+46904599205,semver corrected proof,semver,2,warm,28.0,15.0,pass,1,1,3.5,0,21.8,20.7,1.9,,,8.3,,10.5,0.0,https://github.com/nhestrompia/proofci-demo/actions/runs/46904599205/job/143543209042
