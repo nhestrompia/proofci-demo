@@ -25,6 +25,9 @@ jobs:
           path: ${{ matrix.workload == 'ledger' && '.' || format('benchmarks/{0}', matrix.workload) }}
           base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
           artifact-name: ${{ matrix.workload }}-${{ matrix.sample }}-cold
+      - name: Give the repeat a fresh action workspace and keep the pulled image
+        if: always()
+        run: mv .proofci "$RUNNER_TEMP/proofci-cold-workspace"
       - name: warm check
         id: warm
         continue-on-error: true

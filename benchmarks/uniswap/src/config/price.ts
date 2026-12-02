@@ -80,8 +80,9 @@ export function fdvUsdToPricePerToken(
 
 /** Derives the CCA price-tick granularity from the floor price (minimum 1). */
 export function deriveAuctionTickSpacing(floorPriceX96: bigint): bigint {
+  // A floor below the divisor still uses the minimum tick.
   const tickSpacing = floorPriceX96 / AUCTION_TICK_DIVISOR
-  return tickSpacing >= 1n ? tickSpacing : 1n
+  return tickSpacing > 0n ? tickSpacing : 1n
 }
 
 /**

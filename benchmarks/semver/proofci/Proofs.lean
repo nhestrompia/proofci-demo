@@ -5,4 +5,5 @@ open Aeneas Aeneas.Std Result
 theorem one_digit (v : Std.U64) (h : v.val < 10) :
     semver.display.digits v ⦃ r => r.val = 1 ⦄ := by
   unfold semver.display.digits
-  simp_all [WP.spec_ok] <;> scalar_tac
+  rw [if_pos (by scalar_tac)]
+  rfl
