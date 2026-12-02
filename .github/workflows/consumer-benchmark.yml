@@ -1,7 +1,7 @@
 name: ProofCI consumer benchmarks
 on:
   push:
-    branches: [bench/real-project-ci-20261202]
+    branches: [bench/semver-proof-20261202]
 permissions:
   contents: read
   packages: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workload: [ledger, semver, fastrand, ts-real, uniswap]
+        workload: [semver]
         sample: [1, 2]
     steps:
       - name: cold check
