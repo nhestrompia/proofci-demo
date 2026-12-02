@@ -1,0 +1,41 @@
+name: ProofCI consumer benchmarks
+on:
+  push:
+    branches: [bench/real-project-ci-20261202]
+permissions:
+  contents: read
+  packages: read
+  pull-requests: read
+jobs:
+  measure:
+    name: ${{ matrix.workload }} sample ${{ matrix.sample }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [ledger, semver, fastrand, ts-real, uniswap]
+        sample: [1, 2]
+    steps:
+      - name: cold check
+        id: cold
+        continue-on-error: true
+        uses: nhestrompia/proofci@bae429eb14fc936d34d1b81ce25028f867748356
+        with:
+          path: ${{ matrix.workload == 'ledger' && '.' || format('benchmarks/{0}', matrix.workload) }}
+          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+          artifact-name: ${{ matrix.workload }}-${{ matrix.sample }}-cold
+      - name: warm check
+        id: warm
+        continue-on-error: true
+        uses: nhestrompia/proofci@bae429eb14fc936d34d1b81ce25028f867748356
+        with:
+          path: ${{ matrix.workload == 'ledger' && '.' || format('benchmarks/{0}', matrix.workload) }}
+          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+          artifact-name: ${{ matrix.workload }}-${{ matrix.sample }}-warm
+      - name: Require both measured checks to pass
+        if: always()
+        env:
+          COLD: ${{ steps.cold.outcome }}
+          WARM: ${{ steps.warm.outcome }}
+        run: test "$COLD" = success && test "$WARM" = success

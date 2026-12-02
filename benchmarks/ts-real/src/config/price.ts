@@ -3,7 +3,7 @@ import { AUCTION_TICK_DIVISOR } from '../constants'
 /** Derives the CCA price-tick granularity from the floor price (minimum 1). */
 export function deriveAuctionTickSpacing(floorPriceX96: bigint): bigint {
   const tickSpacing = floorPriceX96 / AUCTION_TICK_DIVISOR
-  return tickSpacing > 0n ? tickSpacing : 1n
+  return tickSpacing >= 1n ? tickSpacing : 1n
 }
 
 /**

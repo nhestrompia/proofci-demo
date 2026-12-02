@@ -154,7 +154,7 @@ fn pad(
 }
 
 fn digits(val: u64) -> usize {
-    if val < 10 {
+    if val <= 9 {
         1
     } else {
         1 + digits(val / 10)
