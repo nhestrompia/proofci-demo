@@ -1,0 +1,9 @@
+version: 1
+crate: .
+lean: proofci
+targets:
+  - id: arithmetic
+    function: semver::display::digits
+    guarantees:
+      - id: one-digit
+        theorem: one_digit

@@ -1,0 +1,9 @@
+version: 1
+crate: .
+lean: proofci
+targets:
+  - id: arithmetic
+    function: fastrand::mul_high_u32
+    guarantees:
+      - id: multiply-high-total
+        theorem: multiply_high_total
