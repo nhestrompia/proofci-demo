@@ -1,0 +1,203 @@
+name: ProofCI verdict-time interleaved A/B benchmark
+on:
+  push:
+    branches: [bench/ab-verdict-time-20261202]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+  pull-requests: read
+env:
+  FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+  COMMENT_HEAD: f4ee1811db2bf3c807910df309c9a157efe05b39
+  COMPAT_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:f32a5681cadae16302b4c11ff4baa0b9c92651ed9ef80ba2c9f3c7af0d854922
+  CANDIDATE_IMAGE: proofci-candidate:9d25e40
+jobs:
+  measure:
+    name: ${{ matrix.treatment }} ${{ matrix.case }} sample ${{ matrix.sample }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - case: comment-only
+            sample: 1
+            treatment: baseline
+            proofci_sha: df999d43daa1e59fe4ab3d3c47e71d0035266b09
+          - case: comment-only
+            sample: 1
+            treatment: candidate
+            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+          - case: comment-only
+            sample: 2
+            treatment: baseline
+            proofci_sha: df999d43daa1e59fe4ab3d3c47e71d0035266b09
+          - case: comment-only
+            sample: 2
+            treatment: candidate
+            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+          - case: comment-only
+            sample: 3
+            treatment: baseline
+            proofci_sha: df999d43daa1e59fe4ab3d3c47e71d0035266b09
+          - case: comment-only
+            sample: 3
+            treatment: candidate
+            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+          - case: pricing-defect
+            sample: 1
+            treatment: baseline
+            proofci_sha: df999d43daa1e59fe4ab3d3c47e71d0035266b09
+          - case: pricing-defect
+            sample: 1
+            treatment: candidate
+            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+    steps:
+      - name: Check out benchmark configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: benchmark-source
+          persist-credentials: false
+
+      - name: Check out pinned ProofCI source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nhestrompia/proofci
+          ref: ${{ matrix.proofci_sha }}
+          path: proofci-src
+          persist-credentials: false
+
+      - name: Verify the pinned ProofCI checkout
+        run: |
+          test "$(git -C proofci-src rev-parse HEAD)" = "${{ matrix.proofci_sha }}"
+          test -z "$(git -C proofci-src status --porcelain)"
+          echo yes > proofci-clean
+          git -C proofci-src log -1 --format='proofci %H %s'
+
+      - name: Check out fixture base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nhestrompia/proofci-demo
+          ref: ${{ env.FIXTURE_BASE }}
+          path: bench-run/.proofci/base
+          persist-credentials: false
+
+      - name: Check out comment-only candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nhestrompia/proofci-demo
+          ref: ${{ env.COMMENT_HEAD }}
+          path: bench-run/.proofci/head
+          persist-credentials: false
+
+      - name: Build the candidate in-job
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          if [ "$CASE" = pricing-defect ]; then
+            python3 benchmark-source/benchmarks/pinned-uniswap/plant_pricing_defect.py \
+              bench-run/.proofci/head/benchmarks/uniswap/src/config/price.ts
+            git -C bench-run/.proofci/head \
+              -c user.name='ProofCI benchmark' \
+              -c user.email='proofci-benchmark@localhost' \
+              commit -q -am 'Plant a pricing defect for the pinned verifier benchmark'
+            git -C bench-run/.proofci/head show --format=fuller --stat --patch HEAD > candidate.diff
+          fi
+          git -C bench-run/.proofci/head rev-parse HEAD > candidate-sha
+          echo "candidate $(cat candidate-sha)"
+
+      - name: Log in to the toolchain registry
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the compatibility toolchain image
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          docker pull -q "$COMPAT_IMAGE"
+          echo $(( $(date +%s) - start )) > image-pull.seconds
+
+      - name: Build the pinned verifier candidate image
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          docker build --progress=plain \
+            -f proofci-src/toolchain/Release.Dockerfile \
+            --build-arg BASE="$COMPAT_IMAGE" \
+            -t "$CANDIDATE_IMAGE" \
+            proofci-src
+          echo $(( $(date +%s) - start )) > image-build.seconds
+          docker image inspect --format '{{.Id}}' "$CANDIDATE_IMAGE" > image-id
+          docker image inspect --format 'image {{.Id}} size {{.Size}} bytes' "$CANDIDATE_IMAGE"
+
+      - name: Allow nested sandboxes on this disposable runner
+        run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Run the pinned verifier
+        run: |
+          set -uo pipefail
+          start=$(date +%s)
+          set +e
+          (
+            cd bench-run
+            env \
+              IMAGE="$CANDIDATE_IMAGE" \
+              IMAGE_DIGEST="$CANDIDATE_IMAGE" \
+              IMAGE_PROVENANCE=override \
+              PROOFCI_PATH=benchmarks/uniswap \
+              PROOFCI_POLICY=base \
+              PROOFCI_BRIDGE_TIMEOUT=120 \
+              PROOFCI_BRIDGE_BUDGET=900 \
+              BASE_SHA="$FIXTURE_BASE" \
+              HEAD_SHA="$(cat ../candidate-sha)" \
+              GITHUB_OUTPUT="$PWD/runner-output" \
+              GITHUB_STEP_SUMMARY="$PWD/runner-summary" \
+              python3 ../proofci-src/action/run.py
+          ) > verifier.log 2>&1
+          status=$?
+          set -e
+          echo "$status" > verify-status
+          echo $(( $(date +%s) - start )) > verify-wall.seconds
+          report=$(find bench-run/.proofci/out -name report.json -type f 2>/dev/null | head -1)
+          if [ -n "$report" ]; then
+            cp "$report" benchmark-report.json
+            summary="${report%/report.json}/summary.md"
+            [ ! -f "$summary" ] || cp "$summary" benchmark-summary.md
+          fi
+          echo "verifier exit $status"
+          exit 0
+
+      - name: Analyze coverage and require the expected verdict
+        if: always()
+        env:
+          BENCH_ROOT: ${{ github.workspace }}
+          CASE: ${{ matrix.case }}
+          SAMPLE: ${{ matrix.sample }}
+          IMAGE: ${{ env.CANDIDATE_IMAGE }}
+          PROOFCI_SHA: ${{ matrix.proofci_sha }}
+        run: python3 benchmark-source/benchmarks/pinned-uniswap/analyze.py
+
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uniswap-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}
+          path: |
+            verifier.log
+            verdict.json
+            benchmark-report.json
+            benchmark-summary.md
+            candidate.diff
+            candidate-sha
+            verify-status
+            verify-wall.seconds
+            image-pull.seconds
+            image-build.seconds
+            image-id
+            proofci-clean
+          if-no-files-found: error
