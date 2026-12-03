@@ -141,7 +141,7 @@ jobs:
             set +e
             (
               cd bench-run
-              env                 IMAGE="proofci-ab:$treatment"                 IMAGE_DIGEST="proofci-ab:$treatment"                 IMAGE_PROVENANCE=override                 PROOFCI_PATH=benchmarks/uniswap                 PROOFCI_POLICY=base                 PROOFCI_BRIDGE_TIMEOUT=120                 PROOFCI_BRIDGE_BUDGET=900                 BASE_SHA="$FIXTURE_BASE"                 HEAD_SHA="$(cat ../candidate-sha)"                 GITHUB_OUTPUT="$PWD/runner-output"                 GITHUB_STEP_SUMMARY="$PWD/runner-summary"                 python3 "../proofci-$treatment-src/action/run.py"
+              env                 IMAGE="proofci-ab:$treatment"                 IMAGE_DIGEST="proofci-ab:$treatment"                 IMAGE_PROVENANCE=override                 PROOFCI_PATH=benchmarks/uniswap                 PROOFCI_POLICY=base                 PROOFCI_BRIDGE_TIMEOUT=120                 PROOFCI_BRIDGE_BUDGET=900                 BASE_SHA="$FIXTURE_BASE"                 HEAD_SHA="$(cat ../candidate-sha)"                 GITHUB_OUTPUT="$PWD/runner-output"                 GITHUB_STEP_SUMMARY="$PWD/runner-summary"                 python3 "../proofci-$([ "$treatment" = baseline ] && echo base || echo candidate)-src/action/run.py"
             ) > "results/$treatment/verifier.log" 2>&1
             status=$?
             set -e
