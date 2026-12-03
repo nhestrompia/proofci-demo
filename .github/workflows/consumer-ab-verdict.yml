@@ -112,9 +112,9 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s)
-          docker build --progress=plain -q             -f proofci-base-src/toolchain/Release.Dockerfile             --build-arg BASE="$COMPAT_IMAGE"             -t proofci-ab:baseline proofci-base-src > build-baseline.log 2>&1 &
+          docker build --progress=plain             -f proofci-base-src/toolchain/Release.Dockerfile             --build-arg BASE="$COMPAT_IMAGE"             -t proofci-ab:baseline proofci-base-src > build-baseline.log 2>&1 &
           base_pid=$!
-          docker build --progress=plain -q             -f proofci-candidate-src/toolchain/Release.Dockerfile             --build-arg BASE="$COMPAT_IMAGE"             -t proofci-ab:candidate proofci-candidate-src > build-candidate.log 2>&1 &
+          docker build --progress=plain             -f proofci-candidate-src/toolchain/Release.Dockerfile             --build-arg BASE="$COMPAT_IMAGE"             -t proofci-ab:candidate proofci-candidate-src > build-candidate.log 2>&1 &
           cand_pid=$!
           base_status=0; cand_status=0
           wait $base_pid || base_status=$?
