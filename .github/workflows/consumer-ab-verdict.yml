@@ -45,6 +45,22 @@ jobs:
             sample: 3
             treatment: candidate
             proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+          - case: comment-only
+            sample: 4
+            treatment: baseline
+            proofci_sha: df999d43daa1e59fe4ab3d3c47e71d0035266b09
+          - case: comment-only
+            sample: 4
+            treatment: candidate
+            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+          - case: comment-only
+            sample: 5
+            treatment: baseline
+            proofci_sha: df999d43daa1e59fe4ab3d3c47e71d0035266b09
+          - case: comment-only
+            sample: 5
+            treatment: candidate
+            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
           - case: pricing-defect
             sample: 1
             treatment: baseline
