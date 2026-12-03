@@ -28,7 +28,7 @@ jobs:
           - case: comment-only
             sample: 1
             treatment: candidate
-            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+            proofci_sha: 81ea71312f2673b557600ca27c555d7456084301
           - case: comment-only
             sample: 2
             treatment: baseline
@@ -36,7 +36,7 @@ jobs:
           - case: comment-only
             sample: 2
             treatment: candidate
-            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+            proofci_sha: 81ea71312f2673b557600ca27c555d7456084301
           - case: comment-only
             sample: 3
             treatment: baseline
@@ -44,7 +44,7 @@ jobs:
           - case: comment-only
             sample: 3
             treatment: candidate
-            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+            proofci_sha: 81ea71312f2673b557600ca27c555d7456084301
           - case: comment-only
             sample: 4
             treatment: baseline
@@ -52,7 +52,7 @@ jobs:
           - case: comment-only
             sample: 4
             treatment: candidate
-            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+            proofci_sha: 81ea71312f2673b557600ca27c555d7456084301
           - case: comment-only
             sample: 5
             treatment: baseline
@@ -60,7 +60,7 @@ jobs:
           - case: comment-only
             sample: 5
             treatment: candidate
-            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+            proofci_sha: 81ea71312f2673b557600ca27c555d7456084301
           - case: pricing-defect
             sample: 1
             treatment: baseline
@@ -68,7 +68,7 @@ jobs:
           - case: pricing-defect
             sample: 1
             treatment: candidate
-            proofci_sha: 9cde5c720c6811bc714ca270ca0ca5f03f0e110a
+            proofci_sha: 81ea71312f2673b557600ca27c555d7456084301
     steps:
       - name: Check out benchmark configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
