@@ -1,0 +1,92 @@
+name: measurement-release
+on:
+  push:
+    branches: [bench/action-layered-candidate-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+env:
+  REPO: ghcr.io/nhestrompia/proofci-demo-action-timing-toolchain
+  SOURCE: ghcr.io/nhestrompia/proofci-toolchain:df999d43daa1e59fe4ab3d3c47e71d0035266b09
+jobs:
+  build-arch:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    name: repartition (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the repartitioned measurement image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: toolchain/Repartitioned.Dockerfile
+          build-args: SOURCE=${{ env.SOURCE }}
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          outputs: type=image,name=${{ env.REPO }}:${{ github.sha }}-${{ matrix.arch }},push=true,compression=zstd,compression-level=9,force-compression=true
+      - name: Smoke test the pushed image
+        run: |
+          set -euo pipefail
+          image="$REPO:${{ github.sha }}-${{ matrix.arch }}"
+          start=$(date +%s)
+          docker pull -q "$image" >/dev/null
+          echo "prep validation pull $(( $(date +%s) - start ))s"
+          docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && rustc --version >/dev/null && node --version >/dev/null && python3 -m proofci --help >/dev/null 2>&1'
+          docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' > manifest.json
+          python3 -c 'import json; m=json.load(open("manifest.json")); layers=m.get("layers", []); print("compressed MiB total", round(sum(x["size"] for x in layers)/1048576, 1), "layers", len(layers)); print("compressed MiB by layer", [round(x["size"]/1048576, 1) for x in layers])' 
+      - name: Upload the layer manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repartition-manifest-${{ matrix.arch }}
+          path: manifest.json
+          if-no-files-found: error
+  release:
+    needs: build-arch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Combine the measurement image architectures
+        id: combine
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create -t "$REPO:${{ github.sha }}" "$REPO:${{ github.sha }}-amd64" "$REPO:${{ github.sha }}-arm64"
+          digest=$(docker buildx imagetools inspect "$REPO:${{ github.sha }}" --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "measurement image $REPO@$digest"
+      - name: Sign the measurement image build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.combine.outputs.digest }}
+          push-to-registry: true
+      - name: Verify the measurement provenance contract
+        run: |
+          set -euo pipefail
+          digest="${{ steps.combine.outputs.digest }}"
+          gh attestation verify "oci://$REPO@$digest" --repo "${{ github.repository }}" \
+            --signer-workflow "${{ github.repository }}/.github/workflows/measurement-release.yml" \
+            --source-ref refs/heads/bench/action-layered-candidate-20261204 --source-digest "${{ github.sha }}"

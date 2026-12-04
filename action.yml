@@ -1,0 +1,301 @@
+name: ProofCI Check
+description: Check that a pull request keeps its declared, Lean-proved guarantees about Rust (or, experimentally, TypeScript) code.
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  path:
+    description: Directory (relative to the repository root) that contains proofci.yaml.
+    default: "."
+  image:
+    description: >-
+      Toolchain image. Leave empty to use the image published for the release or
+      commit this action is pinned to (`uses: owner/proofci@v0.3.0` or
+      `@<commit sha>`); set it to pin a digest explicitly.
+    default: ""
+  base:
+    description: >-
+      Override the commit whose policy is enforced. Leave empty in real use (the
+      pull request base, merge-group base, or pushed commit is used). Only for
+      testing an example whose policy is not yet on the base branch.
+    default: ""
+  token:
+    description: Token used to read reviews and, when comment is true, update the ProofCI pull request comment.
+    default: ${{ github.token }}
+  bridge-timeout:
+    description: >-
+      TypeScript only. Seconds one function's bridge proof may take (Lean checks that the function's
+      Lean view matches the JavaScript semantics). A function whose proof doesn't finish is reported
+      as "tested, not proved", which blocks only if `require_bridge` is set in proofci.yaml.
+    default: "120"
+  bridge-budget:
+    description: TypeScript only. Seconds all bridge proofs of one run may take together.
+    default: "900"
+  artifact-name:
+    description: >-
+      Name of the uploaded report artifact. Leave empty for a unique per-invocation name. An explicit
+      value must be unique for each invocation when one job runs the action more than once.
+    default: ""
+  comment:
+    description: Post the human-readable report as one updated pull request comment.
+    default: "false"
+  allow-self-hosted:
+    description: >-
+      Run on a runner that isn't GitHub-hosted. The action relaxes AppArmor on the runner and
+      runs the toolchain without Docker's AppArmor profile and with /proc unmasked, so by default
+      it refuses any runner but an ephemeral GitHub-hosted one (see SECURITY.md).
+    default: "false"
+
+outputs:
+  passed:
+    description: "'true' when every required guarantee is verified."
+    value: ${{ steps.result.outputs.passed }}
+  report:
+    description: Path to this invocation's selected report.json, when available.
+    value: ${{ steps.result.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Refuse runners that aren't GitHub-hosted
+      id: runner
+      shell: bash
+      env:
+        ALLOW_SELF_HOSTED: ${{ inputs.allow-self-hosted }}
+      run: python3 "$GITHUB_ACTION_PATH/action/runner_guard.py"
+
+    - name: Select base and candidate commits
+      id: refs
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        MQ_BASE: ${{ github.event.merge_group.base_sha }}
+        MQ_HEAD: ${{ github.event.merge_group.head_sha }}
+        SHA: ${{ github.sha }}
+        BASE_OVERRIDE: ${{ inputs.base }}
+      run: |
+        invocation=$(python3 -c 'import secrets; print(secrets.token_hex(6))')
+        case "$EVENT" in
+          pull_request|pull_request_target) base="$PR_BASE"; head="$PR_HEAD" ;;
+          merge_group) base="$MQ_BASE"; head="$MQ_HEAD" ;;
+          *) base="$SHA"; head="$SHA" ;;
+        esac
+        if [ -n "$BASE_OVERRIDE" ]; then
+          echo "::warning::ProofCI base overridden to $BASE_OVERRIDE (testing only)."
+          base="$BASE_OVERRIDE"
+        fi
+        if [[ ! "$base" =~ ^[0-9a-f]{40}$ || ! "$head" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::ProofCI needs exact full commit objects for base and head; the base override must be a 40-character commit SHA."
+          exit 1
+        fi
+        if [ "$EVENT" = pull_request ]; then
+          echo "::warning::ProofCI runs under 'pull_request', so the pull request controls this workflow. Use 'pull_request_target' to enforce the base branch policy."
+        fi
+        echo "base=$base" >> "$GITHUB_OUTPUT"
+        echo "head=$head" >> "$GITHUB_OUTPUT"
+        echo "invocation=$invocation" >> "$GITHUB_OUTPUT"
+
+    # Both commits are checked out as data: no credentials are persisted and
+    # nothing from them is executed on the runner.
+    - name: Check out the protected base
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ steps.refs.outputs.base }}
+        path: .proofci/base
+        persist-credentials: false
+    - name: Check out the candidate
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        # Pull requests from forks: fetch the commit from the fork itself.
+        repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+        ref: ${{ steps.refs.outputs.head }}
+        path: .proofci/head
+        persist-credentials: false
+
+    - name: Allow nested sandboxes on this disposable runner
+      shell: bash
+      run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+    - name: Resolve, verify and pull the toolchain
+      id: image
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        ACTION_REF: ${{ github.action_ref }}
+        ACTION_REPOSITORY: ${{ github.action_repository }}
+        GH_TOKEN: ${{ inputs.token }}
+        GHCR_USER: ${{ github.actor }}
+      run: |
+        set -euo pipefail
+        if [ -n "$IMAGE" ]; then
+          if [[ ! "$IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,499}$ ]]; then
+            echo "::error::The toolchain image input is not a safe image reference."
+            exit 1
+          fi
+          echo "::notice::Using the toolchain image given in the 'image' input ($IMAGE); its provenance is not checked."
+          ref="$IMAGE"
+          provenance=override
+        else
+          if [[ "$ACTION_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            commit="$ACTION_REF"
+          elif [[ "$ACTION_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            commit=$(gh api "repos/$ACTION_REPOSITORY/commits/$ACTION_REF" --jq .sha)
+          else
+            echo "::error::Pin ProofCI to a release (uses: ${ACTION_REPOSITORY:-owner/proofci}@v0.3.0) or a commit SHA, or set the 'image' input."
+            exit 1
+          fi
+          owner="${ACTION_REPOSITORY%%/*}"
+          repo="ghcr.io/${owner,,}/proofci-demo-action-timing-toolchain"
+          # Resolve the tag to an immutable digest once, verify that digest,
+          # and from then on use only the digest.
+          if ! digest=$(docker buildx imagetools inspect "$repo:$commit" --format '{{json .Manifest}}' \
+                | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])'); then
+            echo "::error::No toolchain image is published for $ACTION_REPOSITORY@$commit (images exist for commits on its main branch)."
+            exit 1
+          fi
+          # The signed provenance must say this digest was built by this
+          # repository's CI workflow, from main, at exactly this commit.
+          if ! gh attestation verify "oci://$repo@$digest" --repo "$ACTION_REPOSITORY" \
+                --signer-workflow "$ACTION_REPOSITORY/.github/workflows/measurement-release.yml" \
+                --source-ref refs/heads/bench/action-layered-candidate-20261204 --source-digest "$commit" >/dev/null; then
+            echo "::error::The toolchain image $repo@$digest has no valid provenance for $ACTION_REPOSITORY@$commit; refusing to run it."
+            exit 1
+          fi
+          echo "Verified provenance of $repo@$digest ($ACTION_REPOSITORY@$commit, measurement release workflow)"
+          ref="$repo@$digest"
+          provenance=verified
+        fi
+        start=$(date +%s)
+        echo "$GH_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null 2>&1 || true
+        docker image inspect "$ref" >/dev/null 2>&1 || docker pull -q "$ref"
+        echo "Pulled toolchain in $(( $(date +%s) - start ))s"
+        echo "image=$ref" >> "$GITHUB_OUTPUT"
+        echo "digest=$ref" >> "$GITHUB_OUTPUT"
+        echo "provenance=$provenance" >> "$GITHUB_OUTPUT"
+
+    - name: Verify guarantees
+      id: check-base
+      continue-on-error: true
+      shell: bash
+      env:
+        IMAGE: ${{ steps.image.outputs.image }}
+        IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        IMAGE_PROVENANCE: ${{ steps.image.outputs.provenance }}
+        PROOFCI_PATH: ${{ inputs.path }}
+        PROOFCI_BRIDGE_TIMEOUT: ${{ inputs.bridge-timeout }}
+        PROOFCI_BRIDGE_BUDGET: ${{ inputs.bridge-budget }}
+        BASE_SHA: ${{ steps.refs.outputs.base }}
+        HEAD_SHA: ${{ steps.refs.outputs.head }}
+        PROOFCI_POLICY: base
+      run: python3 "$GITHUB_ACTION_PATH/action/run.py"
+
+    - name: Check approved policy
+      id: approve
+      if: always() && steps.runner.outcome == 'success' && github.event_name == 'pull_request_target' && steps.check-base.outcome != 'cancelled'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        HEAD_SHA: ${{ steps.refs.outputs.head }}
+        REPOSITORY: ${{ github.repository }}
+        API_URL: ${{ github.api_url }}
+        REPORT: ${{ steps.check-base.outputs.report }}
+      run: python3 "$GITHUB_ACTION_PATH/action/approve.py"
+
+    - name: Recheck approved policy
+      id: check-head
+      if: always() && steps.runner.outcome == 'success' && steps.approve.outputs.approved == 'true'
+      continue-on-error: true
+      shell: bash
+      env:
+        IMAGE: ${{ steps.image.outputs.image }}
+        IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        IMAGE_PROVENANCE: ${{ steps.image.outputs.provenance }}
+        PROOFCI_PATH: ${{ inputs.path }}
+        PROOFCI_BRIDGE_TIMEOUT: ${{ inputs.bridge-timeout }}
+        PROOFCI_BRIDGE_BUDGET: ${{ inputs.bridge-budget }}
+        BASE_SHA: ${{ steps.refs.outputs.base }}
+        HEAD_SHA: ${{ steps.refs.outputs.head }}
+        PROOFCI_POLICY: head
+        PROOFCI_APPROVER: ${{ steps.approve.outputs.approver }}
+      run: python3 "$GITHUB_ACTION_PATH/action/run.py"
+
+    # Select exactly the verdict for the active policy. In particular, once an
+    # approved head-policy recheck is required, the base pass is never a fallback.
+    - name: Select ProofCI result
+      id: result
+      if: always() && steps.runner.outcome == 'success'
+      shell: bash
+      env:
+        APPROVED: ${{ steps.approve.outputs.approved }}
+        BASE_PASSED: ${{ steps.check-base.outputs.passed }}
+        HEAD_PASSED: ${{ steps.check-head.outputs.passed }}
+        BASE_REPORT: ${{ steps.check-base.outputs.report }}
+        HEAD_REPORT: ${{ steps.check-head.outputs.report }}
+        BASE_REPORT_DIR: ${{ steps.check-base.outputs.report-dir }}
+        HEAD_REPORT_DIR: ${{ steps.check-head.outputs.report-dir }}
+      run: |
+        if [ "$APPROVED" = true ]; then
+          passed="$HEAD_PASSED"
+          report="$HEAD_REPORT"
+          report_dir="$HEAD_REPORT_DIR"
+        else
+          passed="$BASE_PASSED"
+          report="$BASE_REPORT"
+          report_dir="$BASE_REPORT_DIR"
+        fi
+        echo "passed=${passed:-false}" >> "$GITHUB_OUTPUT"
+        if [ -n "$report" ] && [ -f "$report" ]; then
+          echo "report=$report" >> "$GITHUB_OUTPUT"
+        fi
+        if [ -n "$report_dir" ] && [ -d "$report_dir" ]; then
+          echo "report-dir=$report_dir" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Set ProofCI result
+      if: always()
+      shell: bash
+      env:
+        PASSED: ${{ steps.result.outputs.passed }}
+      run: test "$PASSED" = true
+
+    - name: Post ProofCI report
+      if: >-
+        always() && steps.runner.outcome == 'success' && inputs.comment == 'true' &&
+        github.event_name == 'pull_request_target' &&
+        steps.result.outputs.report != ''
+      shell: bash
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        API_URL: ${{ github.api_url }}
+        REPOSITORY: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPORT: ${{ steps.result.outputs.report }}
+        SERVER_URL: ${{ github.server_url }}
+        RUN_ID: ${{ github.run_id }}
+        DEFAULT_TOKEN: ${{ inputs.token == github.token }}
+        PROOFCI_PATH: ${{ inputs.path }}
+        BASE_SHA: ${{ steps.refs.outputs.base }}
+        HEAD_SHA: ${{ steps.refs.outputs.head }}
+        IMAGE: ${{ steps.image.outputs.image }}
+        IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        IMAGE_PROVENANCE: ${{ steps.image.outputs.provenance }}
+        PROOFCI_POLICY: ${{ steps.approve.outputs.approved == 'true' && 'head' || 'base' }}
+        PROOFCI_POLICY_APPROVED: ${{ steps.approve.outputs.approved == 'true' }}
+      run: |
+        if ! python3 "$GITHUB_ACTION_PATH/action/comment.py"; then
+          echo "::warning::ProofCI could not update the pull request comment; the verification result is unchanged."
+        fi
+
+    - name: Keep the report
+      if: always() && steps.runner.outcome == 'success' && steps.result.outputs.report-dir != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name || format('proofci-report-{0}-{1}-{2}-{3}', github.job, runner.arch, github.run_attempt, steps.refs.outputs.invocation) }}
+        path: ${{ steps.result.outputs.report-dir }}
+        if-no-files-found: ignore
