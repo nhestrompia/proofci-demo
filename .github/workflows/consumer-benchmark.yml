@@ -1,46 +1,90 @@
-name: ProofCI hosted Action cold-start timing
+name: ProofCI production cold Action benchmark
 on:
   push:
-    branches: [bench/action-timing-positive-20261204]
+    branches: [bench/production-cold-action-20261204]
   workflow_dispatch:
 permissions:
   contents: read
   packages: read
   pull-requests: read
+env:
+  BASELINE_SHA: df999d43daa1e59fe4ab3d3c47e71d0035266b09
+  CANDIDATE_SHA: 81a01741cd0b972171fd76582b6ec76a01cd3102
+  FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+  IMAGE_REPO: ghcr.io/nhestrompia/proofci-toolchain
 jobs:
+  signed-image-gate:
+    name: verified digest gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Require signed production images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE_SHA: ${{ env.BASELINE_SHA }}
+          CANDIDATE_SHA: ${{ env.CANDIDATE_SHA }}
+          IMAGE_REPO: ${{ env.IMAGE_REPO }}
+        run: |
+          set -euo pipefail
+          verify_digest() {
+            local sha="$1"
+            local manifest digest
+            manifest=$(docker buildx imagetools inspect "$IMAGE_REPO:$sha" --format '{{json .Manifest}}' 2>/dev/null) || return 2
+            digest=$(printf '%s' "$manifest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+            gh attestation verify "oci://$IMAGE_REPO@$digest" --repo nhestrompia/proofci \
+              --signer-workflow nhestrompia/proofci/.github/workflows/ci.yml \
+              --source-ref refs/heads/main --source-digest "$sha" >/tmp/attestation.log 2>&1 || return 1
+            printf '%s\n' "$digest"
+            return 0
+          }
+
+          if ! baseline_digest=$(verify_digest "$BASELINE_SHA"); then
+            echo "::error::The signed baseline production image for $BASELINE_SHA is unavailable or does not verify."
+            cat /tmp/attestation.log 2>/dev/null || true
+            exit 1
+          fi
+          echo "verified baseline $IMAGE_REPO@$baseline_digest"
+
+          deadline=$(( $(date +%s) + 13500 ))
+          attempt=0
+          while true; do
+            attempt=$(( attempt + 1 ))
+            if candidate_digest=$(verify_digest "$CANDIDATE_SHA"); then
+              echo "verified candidate $IMAGE_REPO@$candidate_digest"
+              echo "candidate_digest=$candidate_digest" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            status=$?
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::Timed out waiting for a verified production image for $CANDIDATE_SHA."
+              cat /tmp/attestation.log 2>/dev/null || true
+              exit 1
+            fi
+            echo "waiting for verified candidate image (attempt $attempt, status $status)"
+            sleep 60
+          done
   measure:
-    name: ${{ matrix.case }} sample ${{ matrix.sample }}
+    name: ${{ matrix.treatment }} ${{ matrix.case }} sample ${{ matrix.sample }}
+    needs: signed-image-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - case: ledger-comment
-            path: .
-            sample: 1
-            expected: pass
-          - case: ledger-comment
-            path: .
-            sample: 2
-            expected: pass
-          - case: uniswap-comment
-            path: benchmarks/uniswap
-            sample: 1
-            expected: pass
-          - case: uniswap-comment
-            path: benchmarks/uniswap
-            sample: 2
-            expected: pass
+        treatment: [baseline, candidate]
+        case: [ledger-comment, uniswap-comment]
+        sample: [1, 2, 3, 4, 5]
     steps:
-      - name: Record runner context
+      - name: Record runner context and cold Docker state
         run: |
           set -euo pipefail
           mkdir -p action-timing-evidence
           {
             echo "case=${{ matrix.case }}"
+            echo "treatment=${{ matrix.treatment }}"
             echo "sample=${{ matrix.sample }}"
-            echo "expected=${{ matrix.expected }}"
+            echo "expected=pass"
+            echo "control=clean"
             echo "run_id=${{ github.run_id }}"
             echo "run_attempt=${{ github.run_attempt }}"
             echo "job=${{ github.job }}"
@@ -51,6 +95,9 @@ jobs:
             echo "runner_os=${{ runner.os }}"
             echo "runner_arch=${{ runner.arch }}"
             echo "runner_environment=${{ runner.environment }}"
+            echo "baseline_sha=${{ env.BASELINE_SHA }}"
+            echo "candidate_sha=${{ env.CANDIDATE_SHA }}"
+            echo "fixture_base=${{ env.FIXTURE_BASE }}"
             echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
           } > action-timing-evidence/context.env
           uname -a > action-timing-evidence/uname.txt
@@ -60,26 +107,54 @@ jobs:
           docker version > action-timing-evidence/docker-version.txt 2>&1 || true
           docker info > action-timing-evidence/docker-info-before.txt 2>&1 || true
           docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
+          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
+            echo "::error::This runner already has a ProofCI toolchain image; it is not a cold measurement runner."
+            exit 1
+          fi
+          echo "precheck_finished_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/precheck-ended.env
 
-      - name: cold check
-        id: cold
+      - name: cold baseline production check
+        id: cold-baseline
+        if: matrix.treatment == 'baseline'
         continue-on-error: true
         uses: nhestrompia/proofci@df999d43daa1e59fe4ab3d3c47e71d0035266b09
         with:
-          path: ${{ matrix.path }}
-          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
-          artifact-name: proofci-report-${{ matrix.case }}-${{ matrix.sample }}-cold-r${{ github.run_attempt }}
+          path: ${{ matrix.case == 'ledger-comment' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          artifact-name: proofci-report-production-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-r${{ github.run_attempt }}
 
-      - name: Preserve cold evidence and reset only the Action workspace
+      - name: cold candidate production check
+        id: cold-candidate
+        if: matrix.treatment == 'candidate'
+        continue-on-error: true
+        uses: nhestrompia/proofci@81a01741cd0b972171fd76582b6ec76a01cd3102
+        with:
+          path: ${{ matrix.case == 'ledger-comment' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          artifact-name: proofci-report-production-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-r${{ github.run_attempt }}
+
+      - name: Preserve cold evidence
         if: always()
         env:
-          REPORT: ${{ steps.cold.outputs.report }}
-          PASSED: ${{ steps.cold.outputs.passed }}
+          BASELINE_REPORT: ${{ steps['cold-baseline'].outputs.report }}
+          CANDIDATE_REPORT: ${{ steps['cold-candidate'].outputs.report }}
+          BASELINE_PASSED: ${{ steps['cold-baseline'].outputs.passed }}
+          CANDIDATE_PASSED: ${{ steps['cold-candidate'].outputs.passed }}
+          BASELINE_OUTCOME: ${{ steps['cold-baseline'].outcome }}
+          CANDIDATE_OUTCOME: ${{ steps['cold-candidate'].outcome }}
+          BASELINE_CONCLUSION: ${{ steps['cold-baseline'].conclusion }}
+          CANDIDATE_CONCLUSION: ${{ steps['cold-candidate'].conclusion }}
+          TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
           mkdir -p action-timing-evidence/cold
-          echo "${{ steps.cold.outcome }}" > action-timing-evidence/cold/step-outcome
-          echo "${{ steps.cold.conclusion }}" > action-timing-evidence/cold/step-conclusion
+          if [ "$TREATMENT" = baseline ]; then
+            REPORT="$BASELINE_REPORT"; PASSED="$BASELINE_PASSED"; OUTCOME="$BASELINE_OUTCOME"; CONCLUSION="$BASELINE_CONCLUSION"
+          else
+            REPORT="$CANDIDATE_REPORT"; PASSED="$CANDIDATE_PASSED"; OUTCOME="$CANDIDATE_OUTCOME"; CONCLUSION="$CANDIDATE_CONCLUSION"
+          fi
+          echo "$OUTCOME" > action-timing-evidence/cold/step-outcome
+          echo "$CONCLUSION" > action-timing-evidence/cold/step-conclusion
           echo "$PASSED" > action-timing-evidence/cold/passed
           echo "$REPORT" > action-timing-evidence/cold/report-path
           echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/cold/ended.env
@@ -89,56 +164,21 @@ jobs:
             [ ! -f "$summary" ] || cp "$summary" action-timing-evidence/cold/summary.md
           fi
           docker image ls --digests > action-timing-evidence/cold/docker-images-after.txt 2>&1 || true
-          if [ -d .proofci ]; then mv .proofci "$RUNNER_TEMP/proofci-cold-workspace"; fi
-
-      - name: warm check
-        id: warm
-        continue-on-error: true
-        uses: nhestrompia/proofci@df999d43daa1e59fe4ab3d3c47e71d0035266b09
-        with:
-          path: ${{ matrix.path }}
-          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
-          artifact-name: proofci-report-${{ matrix.case }}-${{ matrix.sample }}-warm-r${{ github.run_attempt }}
-
-      - name: Preserve warm evidence
-        if: always()
-        env:
-          REPORT: ${{ steps.warm.outputs.report }}
-          PASSED: ${{ steps.warm.outputs.passed }}
-        run: |
-          set -euo pipefail
-          mkdir -p action-timing-evidence/warm
-          echo "${{ steps.warm.outcome }}" > action-timing-evidence/warm/step-outcome
-          echo "${{ steps.warm.conclusion }}" > action-timing-evidence/warm/step-conclusion
-          echo "$PASSED" > action-timing-evidence/warm/passed
-          echo "$REPORT" > action-timing-evidence/warm/report-path
-          echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/warm/ended.env
-          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
-            cp "$REPORT" action-timing-evidence/warm/report.json
-            summary="${REPORT%/report.json}/summary.md"
-            [ ! -f "$summary" ] || cp "$summary" action-timing-evidence/warm/summary.md
-          fi
-          docker image ls --digests > action-timing-evidence/warm/docker-images-after.txt 2>&1 || true
           df -h > action-timing-evidence/df-after.txt
 
-      - name: Require the expected verdicts
+      - name: Require the expected clean verdict
         if: always()
-        env:
-          COLD: ${{ steps.cold.outcome }}
-          WARM: ${{ steps.warm.outcome }}
-          EXPECTED: ${{ matrix.expected }}
         run: |
           set -euo pipefail
-          if [ "$EXPECTED" = pass ]; then
-            test "$COLD" = success && test "$WARM" = success
-          else
-            test "$COLD" = failure && test "$WARM" = failure
-          fi
+          outcome=$(cat action-timing-evidence/cold/step-outcome)
+          passed=$(cat action-timing-evidence/cold/passed)
+          test "$outcome" = success
+          test "$passed" = true
 
-      - name: Upload action timing evidence
+      - name: Upload production cold evidence
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: action-timing-evidence-${{ matrix.case }}-${{ matrix.sample }}-r${{ github.run_attempt }}
+          name: production-cold-action-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-r${{ github.run_attempt }}
           path: action-timing-evidence/
           if-no-files-found: error
