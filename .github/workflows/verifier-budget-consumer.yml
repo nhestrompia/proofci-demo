@@ -1,0 +1,220 @@
+name: verifier budget consumer benchmark
+on:
+  push:
+    branches: [bench/verifier-budget-consumer-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+  pull-requests: read
+env:
+  MEASURE_REPO: ghcr.io/nhestrompia/proofci-demo-verifier-bench
+  CONTROL_IMAGE: ghcr.io/nhestrompia/proofci-toolchain:df999d43daa1e59fe4ab3d3c47e71d0035266b09
+jobs:
+  build-candidates:
+    name: build ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: parallel-a265535
+            proofci_sha: a26553553149853e3d3286feda08e0a422ddb360
+          - variant: budget-7c672dd
+            proofci_sha: 7c672dd30185998a3c97094ec5a2e18bac521d57
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to the measurement registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push the candidate verifier image
+        run: |
+          set -euo pipefail
+          git clone -q --filter=blob:none --no-checkout https://github.com/nhestrompia/proofci.git proofci-src
+          cd proofci-src
+          git fetch -q --depth=1 origin "${{ matrix.proofci_sha }}"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.proofci_sha }}"
+          base=ghcr.io/nhestrompia/proofci-toolchain:base-e98a0bfa55e5e26e-amd64
+          docker pull -q "$base" >/dev/null
+          image="$MEASURE_REPO:${{ matrix.variant }}"
+          docker build -q -f toolchain/Release.Dockerfile --build-arg BASE="$base" -t "$image" .
+          docker push -q "$image"
+          docker run --rm --entrypoint /bin/sh "$image" -c 'python3 -m proofci --help >/dev/null 2>&1 && lean --version >/dev/null && node --version >/dev/null'
+          echo "image=$image" | tee "$GITHUB_STEP_SUMMARY"
+
+  measure:
+    name: ${{ matrix.treatment }} ${{ matrix.case }} sample ${{ matrix.sample }}
+    needs: build-candidates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - treatment: control
+            image: ghcr.io/nhestrompia/proofci-toolchain:df999d43daa1e59fe4ab3d3c47e71d0035266b09
+            case: ledger-comment
+            path: .
+            sample: 1
+            expected: pass
+          - treatment: control
+            image: ghcr.io/nhestrompia/proofci-toolchain:df999d43daa1e59fe4ab3d3c47e71d0035266b09
+            case: ledger-comment
+            path: .
+            sample: 2
+            expected: pass
+          - treatment: control
+            image: ghcr.io/nhestrompia/proofci-toolchain:df999d43daa1e59fe4ab3d3c47e71d0035266b09
+            case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 1
+            expected: pass
+          - treatment: control
+            image: ghcr.io/nhestrompia/proofci-toolchain:df999d43daa1e59fe4ab3d3c47e71d0035266b09
+            case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 2
+            expected: pass
+          - treatment: parallel
+            image: ghcr.io/nhestrompia/proofci-demo-verifier-bench:parallel-a265535
+            case: ledger-comment
+            path: .
+            sample: 1
+            expected: pass
+          - treatment: parallel
+            image: ghcr.io/nhestrompia/proofci-demo-verifier-bench:parallel-a265535
+            case: ledger-comment
+            path: .
+            sample: 2
+            expected: pass
+          - treatment: parallel
+            image: ghcr.io/nhestrompia/proofci-demo-verifier-bench:parallel-a265535
+            case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 1
+            expected: pass
+          - treatment: parallel
+            image: ghcr.io/nhestrompia/proofci-demo-verifier-bench:parallel-a265535
+            case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 2
+            expected: pass
+          - treatment: budget
+            image: ghcr.io/nhestrompia/proofci-demo-verifier-bench:budget-7c672dd
+            case: ledger-comment
+            path: .
+            sample: 1
+            expected: pass
+          - treatment: budget
+            image: ghcr.io/nhestrompia/proofci-demo-verifier-bench:budget-7c672dd
+            case: ledger-comment
+            path: .
+            sample: 2
+            expected: pass
+          - treatment: budget
+            image: ghcr.io/nhestrompia/proofci-demo-verifier-bench:budget-7c672dd
+            case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 1
+            expected: pass
+          - treatment: budget
+            image: ghcr.io/nhestrompia/proofci-demo-verifier-bench:budget-7c672dd
+            case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 2
+            expected: pass
+    steps:
+      - name: Record runner context
+        run: |
+          set -euo pipefail
+          mkdir -p action-timing-evidence
+          {
+            echo "case=${{ matrix.case }}"
+            echo "treatment=${{ matrix.treatment }}"
+            echo "sample=${{ matrix.sample }}"
+            echo "expected=${{ matrix.expected }}"
+            echo "image=${{ matrix.image }}"
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "sha=${{ github.sha }}"
+            echo "runner_name=${{ runner.name }}"
+            echo "runner_os=${{ runner.os }}"
+            echo "runner_arch=${{ runner.arch }}"
+            echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+          } > action-timing-evidence/context.env
+          uname -a > action-timing-evidence/uname.txt
+          grep -c '^processor' /proc/cpuinfo > action-timing-evidence/cpu-count.txt
+          docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
+      - name: Log in for the measurement image
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: cold check
+        id: cold
+        continue-on-error: true
+        uses: nhestrompia/proofci@df999d43daa1e59fe4ab3d3c47e71d0035266b09
+        with:
+          path: ${{ matrix.path }}
+          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+          image: ${{ matrix.image }}
+          artifact-name: proofci-report-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-cold-r${{ github.run_attempt }}
+      - name: Preserve cold evidence and reset only the Action workspace
+        if: always()
+        env:
+          REPORT: ${{ steps.cold.outputs.report }}
+          PASSED: ${{ steps.cold.outputs.passed }}
+        run: |
+          set -euo pipefail
+          mkdir -p action-timing-evidence/cold
+          echo "${{ steps.cold.outcome }}" > action-timing-evidence/cold/step-outcome
+          echo "${{ steps.cold.conclusion }}" > action-timing-evidence/cold/step-conclusion
+          echo "$PASSED" > action-timing-evidence/cold/passed
+          echo "$REPORT" > action-timing-evidence/cold/report-path
+          echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/cold/ended.env
+          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
+            cp "$REPORT" action-timing-evidence/cold/report.json
+            summary="${REPORT%/report.json}/summary.md"
+            [ ! -f "$summary" ] || cp "$summary" action-timing-evidence/cold/summary.md
+          fi
+          if [ -d .proofci ]; then mv .proofci "$RUNNER_TEMP/proofci-cold-workspace"; fi
+      - name: warm check
+        id: warm
+        continue-on-error: true
+        uses: nhestrompia/proofci@df999d43daa1e59fe4ab3d3c47e71d0035266b09
+        with:
+          path: ${{ matrix.path }}
+          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+          image: ${{ matrix.image }}
+          artifact-name: proofci-report-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-warm-r${{ github.run_attempt }}
+      - name: Preserve warm evidence
+        if: always()
+        env:
+          REPORT: ${{ steps.warm.outputs.report }}
+          PASSED: ${{ steps.warm.outputs.passed }}
+        run: |
+          set -euo pipefail
+          mkdir -p action-timing-evidence/warm
+          echo "${{ steps.warm.outcome }}" > action-timing-evidence/warm/step-outcome
+          echo "${{ steps.warm.conclusion }}" > action-timing-evidence/warm/step-conclusion
+          echo "$PASSED" > action-timing-evidence/warm/passed
+          echo "$REPORT" > action-timing-evidence/warm/report-path
+          echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/warm/ended.env
+          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
+            cp "$REPORT" action-timing-evidence/warm/report.json
+            summary="${REPORT%/report.json}/summary.md"
+            [ ! -f "$summary" ] || cp "$summary" action-timing-evidence/warm/summary.md
+          fi
+      - name: Require the expected verdicts
+        if: always()
+        env:
+          COLD: ${{ steps.cold.outcome }}
+          WARM: ${{ steps.warm.outcome }}
+        run: test "$COLD" = success && test "$WARM" = success
+      - name: Upload action timing evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verifier-budget-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-r${{ github.run_attempt }}
+          path: action-timing-evidence/
+          if-no-files-found: error
