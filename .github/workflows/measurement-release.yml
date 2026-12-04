@@ -1,0 +1,114 @@
+name: measurement-release
+on:
+  push:
+    branches: [bench/action-language-candidate-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+env:
+  REPO: ghcr.io/nhestrompia/proofci-demo-action-language-toolchain
+  SOURCE: ghcr.io/nhestrompia/proofci-toolchain:81a01741cd0b972171fd76582b6ec76a01cd3102
+jobs:
+  build-arch:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        variant: [rust, typescript, full]
+    name: build ${{ matrix.variant }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the ${{ matrix.variant }} measurement image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: toolchain/Language.Dockerfile
+          target: ${{ matrix.variant }}
+          build-args: SOURCE=${{ env.SOURCE }}
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          outputs: type=image,name=${{ env.REPO }}:${{ github.sha }}-${{ matrix.variant }}-${{ matrix.arch }},push=true,compression=zstd,compression-level=9,force-compression=true
+      - name: Smoke test the pushed image
+        run: |
+          set -euo pipefail
+          image="$REPO:${{ github.sha }}-${{ matrix.variant }}-${{ matrix.arch }}"
+          start=$(date +%s)
+          docker pull -q "$image" >/dev/null
+          echo "prep validation pull $(( $(date +%s) - start ))s"
+          case "${{ matrix.variant }}" in
+            rust)
+              docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && command -v nanoda_bin >/dev/null && rustc --version >/dev/null && cargo --version >/dev/null && charon --version >/dev/null && command -v aeneas >/dev/null && test -f /opt/proofci/lean-runtime-cache/manifest.json && test -f /opt/proofci/spike/core/F64.lean && python3 -m proofci --help >/dev/null 2>&1'
+              ;;
+            typescript)
+              docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && command -v nanoda_bin >/dev/null && node --version >/dev/null && test -f /opt/proofci/spike/core/.lake/build/lib/lean/Spike/Tac.olean && test -f /opt/proofci/lean-runtime-cache/manifest.json && python3 -m proofci --help >/dev/null 2>&1'
+              ;;
+            full)
+              docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && command -v nanoda_bin >/dev/null && rustc --version >/dev/null && node --version >/dev/null && charon --version >/dev/null && command -v aeneas >/dev/null && test -f /opt/proofci/spike/core/.lake/build/lib/lean/Spike/Tac.olean && python3 -m proofci --help >/dev/null 2>&1'
+              ;;
+          esac
+          docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' > manifest.json
+          python3 -c 'import json; m=json.load(open("manifest.json")); layers=m.get("layers", []); print("compressed MiB total", round(sum(x["size"] for x in layers)/1048576, 1), "layers", len(layers)); print("compressed MiB by layer", [round(x["size"]/1048576, 1) for x in layers])'
+      - name: Upload the layer manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: language-manifest-${{ matrix.variant }}-${{ matrix.arch }}
+          path: manifest.json
+          if-no-files-found: error
+  release:
+    needs: build-arch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [rust, typescript, full]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Combine the ${{ matrix.variant }} measurement image architectures
+        id: combine
+        run: |
+          set -euo pipefail
+          suffix="${{ matrix.variant }}"
+          if [ "$suffix" = full ]; then tag="${{ github.sha }}"; else tag="${{ github.sha }}-$suffix"; fi
+          docker buildx imagetools create -t "$REPO:$tag" \
+            "$REPO:${{ github.sha }}-${{ matrix.variant }}-amd64" \
+            "$REPO:${{ github.sha }}-${{ matrix.variant }}-arm64"
+          digest=$(docker buildx imagetools inspect "$REPO:$tag" --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "measurement ${{ matrix.variant }} image $REPO@$digest"
+      - name: Sign the ${{ matrix.variant }} measurement image build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.combine.outputs.digest }}
+          push-to-registry: true
+      - name: Verify the ${{ matrix.variant }} measurement provenance contract
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          digest="${{ steps.combine.outputs.digest }}"
+          gh attestation verify "oci://$REPO@$digest" --repo "${{ github.repository }}" \
+            --signer-workflow "${{ github.repository }}/.github/workflows/measurement-release.yml" \
+            --source-ref refs/heads/bench/action-language-candidate-20261204 --source-digest "${{ github.sha }}"
