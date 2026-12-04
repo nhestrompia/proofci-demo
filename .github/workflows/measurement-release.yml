@@ -1,7 +1,7 @@
 name: measurement-release
 on:
   push:
-    branches: [bench/action-concurrency-candidate-20261204]
+    branches: [bench/action-overlap-candidate-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -84,9 +84,11 @@ jobs:
           subject-digest: ${{ steps.combine.outputs.digest }}
           push-to-registry: true
       - name: Verify the measurement provenance contract
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           digest="${{ steps.combine.outputs.digest }}"
           gh attestation verify "oci://$REPO@$digest" --repo "${{ github.repository }}" \
             --signer-workflow "${{ github.repository }}/.github/workflows/measurement-release.yml" \
-            --source-ref refs/heads/bench/action-concurrency-candidate-20261204 --source-digest "${{ github.sha }}"
+            --source-ref refs/heads/bench/action-overlap-candidate-20261204 --source-digest "${{ github.sha }}"

@@ -119,39 +119,6 @@ runs:
       shell: bash
       run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-    - name: Tune Docker pull concurrency
-      shell: bash
-      env:
-        RUNNER_ENVIRONMENT: ${{ runner.environment }}
-      run: |
-        set -euo pipefail
-        if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-          echo "::notice::Not tuning Docker concurrency outside an ephemeral GitHub-hosted runner."
-          exit 0
-        fi
-        python3 - <<'PY'
-        import json, pathlib
-        path = pathlib.Path('/tmp/proofci-daemon.json')
-        source = pathlib.Path('/etc/docker/daemon.json')
-        data = {}
-        if source.exists():
-            try:
-                data = json.loads(source.read_text())
-            except json.JSONDecodeError:
-                raise SystemExit('the existing Docker daemon configuration is not valid JSON')
-        data['max-concurrent-downloads'] = 8
-        path.write_text(json.dumps(data, indent=2, sort_keys=True) + '\n')
-        PY
-        if sudo cmp -s /tmp/proofci-daemon.json /etc/docker/daemon.json 2>/dev/null; then
-          echo "Docker pull concurrency already tuned"
-          exit 0
-        fi
-        start=$(date +%s)
-        sudo cp /tmp/proofci-daemon.json /etc/docker/daemon.json
-        sudo systemctl restart docker
-        timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 0.2; done'
-        echo "Configured eight concurrent Docker downloads in $(( $(date +%s) - start ))s"
-
     - name: Resolve, verify and pull the toolchain
       id: image
       shell: bash
@@ -189,22 +156,39 @@ runs:
             echo "::error::No toolchain image is published for $ACTION_REPOSITORY@$commit (images exist for commits on its main branch)."
             exit 1
           fi
-          # The signed provenance must say this digest was built by this
-          # repository's CI workflow, from main, at exactly this commit.
-          if ! gh attestation verify "oci://$repo@$digest" --repo "$ACTION_REPOSITORY" \
-                --signer-workflow "$ACTION_REPOSITORY/.github/workflows/measurement-release.yml" \
-                --source-ref refs/heads/bench/action-concurrency-candidate-20261204 --source-digest "$commit" >/dev/null; then
-            echo "::error::The toolchain image $repo@$digest has no valid provenance for $ACTION_REPOSITORY@$commit; refusing to run it."
-            exit 1
-          fi
-          echo "Verified provenance of $repo@$digest ($ACTION_REPOSITORY@$commit, measurement release workflow)"
+          # The signed provenance is checked below while the immutable digest
+          # is being retrieved. The image is never run unless verification passes.
           ref="$repo@$digest"
           provenance=verified
         fi
-        start=$(date +%s)
         echo "$GH_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin >/dev/null 2>&1 || true
-        docker image inspect "$ref" >/dev/null 2>&1 || docker pull -q "$ref"
-        echo "Pulled toolchain in $(( $(date +%s) - start ))s"
+        start=$(date +%s)
+        pull_log=$(mktemp)
+        pull_pid=""
+        if ! docker image inspect "$ref" >/dev/null 2>&1; then
+          docker pull -q "$ref" >"$pull_log" 2>&1 &
+          pull_pid=$!
+        fi
+        if [ "$provenance" = verified ]; then
+          attest_start=$(date +%s)
+          if ! gh attestation verify "oci://$ref" --repo "$ACTION_REPOSITORY" \
+                --signer-workflow "$ACTION_REPOSITORY/.github/workflows/measurement-release.yml" \
+                --source-ref refs/heads/bench/action-overlap-candidate-20261204 --source-digest "$commit" >/dev/null; then
+            if [ -n "$pull_pid" ]; then
+              kill "$pull_pid" 2>/dev/null || true
+              wait "$pull_pid" 2>/dev/null || true
+            fi
+            echo "::error::The toolchain image $ref has no valid provenance for $ACTION_REPOSITORY@$commit; refusing to run it."
+            exit 1
+          fi
+          echo "Verified provenance of $ref ($ACTION_REPOSITORY@$commit, measurement release workflow) in $(( $(date +%s) - attest_start ))s"
+        fi
+        if [ -n "$pull_pid" ] && ! wait "$pull_pid"; then
+          cat "$pull_log" >&2 || true
+          echo "::error::Could not pull the toolchain image $ref."
+          exit 1
+        fi
+        echo "Pulled toolchain in $(( $(date +%s) - start ))s (retrieval overlapped provenance verification)"
         echo "image=$ref" >> "$GITHUB_OUTPUT"
         echo "digest=$ref" >> "$GITHUB_OUTPUT"
         echo "provenance=$provenance" >> "$GITHUB_OUTPUT"
