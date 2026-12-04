@@ -1,7 +1,7 @@
-name: ProofCI layer-parallel hosted Action timing
+name: ProofCI overlap hosted Action timing
 on:
   push:
-    branches: [bench/action-layered-measurement-20261204]
+    branches: [bench/action-overlap-measurement-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,22 +40,22 @@ jobs:
             path: .
             sample: 1
             expected: pass
-            treatment: candidate
+            treatment: overlap
           - case: ledger-comment
             path: .
             sample: 2
             expected: pass
-            treatment: candidate
+            treatment: overlap
           - case: uniswap-comment
             path: benchmarks/uniswap
             sample: 1
             expected: pass
-            treatment: candidate
+            treatment: overlap
           - case: uniswap-comment
             path: benchmarks/uniswap
             sample: 2
             expected: pass
-            treatment: candidate
+            treatment: overlap
           - case: ledger-comment
             path: .
             sample: 1
@@ -118,9 +118,9 @@ jobs:
 
       - name: cold candidate check
         id: cold-candidate
-        if: matrix.treatment == 'candidate'
+        if: matrix.treatment == 'overlap'
         continue-on-error: true
-        uses: nhestrompia/proofci-demo@2a001a8d55d1017f426a33c095b8bf377338ab2f
+        uses: nhestrompia/proofci-demo@f03ee9c7fd33d8c1621cbb1e14528836ee3d3069
         with:
           path: ${{ matrix.path }}
           base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
@@ -157,7 +157,7 @@ jobs:
           mkdir -p action-timing-evidence/cold
           if [ "$TREATMENT" = control ]; then
             REPORT="$CONTROL_REPORT"; PASSED="$CONTROL_PASSED"; OUTCOME="$CONTROL_OUTCOME"; CONCLUSION="$CONTROL_CONCLUSION"
-          elif [ "$TREATMENT" = candidate ]; then
+          elif [ "$TREATMENT" = overlap ]; then
             REPORT="$CANDIDATE_REPORT"; PASSED="$CANDIDATE_PASSED"; OUTCOME="$CANDIDATE_OUTCOME"; CONCLUSION="$CANDIDATE_CONCLUSION"
           else
             REPORT="$CONCURRENCY_REPORT"; PASSED="$CONCURRENCY_PASSED"; OUTCOME="$CONCURRENCY_OUTCOME"; CONCLUSION="$CONCURRENCY_CONCLUSION"
@@ -187,9 +187,9 @@ jobs:
 
       - name: warm candidate check
         id: warm-candidate
-        if: matrix.treatment == 'candidate'
+        if: matrix.treatment == 'overlap'
         continue-on-error: true
-        uses: nhestrompia/proofci-demo@2a001a8d55d1017f426a33c095b8bf377338ab2f
+        uses: nhestrompia/proofci-demo@f03ee9c7fd33d8c1621cbb1e14528836ee3d3069
         with:
           path: ${{ matrix.path }}
           base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
@@ -226,7 +226,7 @@ jobs:
           mkdir -p action-timing-evidence/warm
           if [ "$TREATMENT" = control ]; then
             REPORT="$CONTROL_REPORT"; PASSED="$CONTROL_PASSED"; OUTCOME="$CONTROL_OUTCOME"; CONCLUSION="$CONTROL_CONCLUSION"
-          elif [ "$TREATMENT" = candidate ]; then
+          elif [ "$TREATMENT" = overlap ]; then
             REPORT="$CANDIDATE_REPORT"; PASSED="$CANDIDATE_PASSED"; OUTCOME="$CANDIDATE_OUTCOME"; CONCLUSION="$CANDIDATE_CONCLUSION"
           else
             REPORT="$CONCURRENCY_REPORT"; PASSED="$CONCURRENCY_PASSED"; OUTCOME="$CONCURRENCY_OUTCOME"; CONCLUSION="$CONCURRENCY_CONCLUSION"
@@ -259,7 +259,7 @@ jobs:
           set -euo pipefail
           if [ "$TREATMENT" = control ]; then
             COLD="$COLD_CONTROL"; WARM="$WARM_CONTROL"
-          elif [ "$TREATMENT" = candidate ]; then
+          elif [ "$TREATMENT" = overlap ]; then
             COLD="$COLD_CANDIDATE"; WARM="$WARM_CANDIDATE"
           else
             COLD="$COLD_CONCURRENCY"; WARM="$WARM_CONCURRENCY"
