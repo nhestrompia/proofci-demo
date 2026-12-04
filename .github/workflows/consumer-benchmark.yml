@@ -1,7 +1,7 @@
 name: ProofCI production cold Action benchmark
 on:
   push:
-    branches: [bench/production-cold-action-20261204]
+    branches: [bench/action-language-measurement-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,57 +12,37 @@ env:
   CANDIDATE_SHA: 81a01741cd0b972171fd76582b6ec76a01cd3102
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   IMAGE_REPO: ghcr.io/nhestrompia/proofci-toolchain
+  MEASUREMENT_IMAGE_REPO: ghcr.io/nhestrompia/proofci-demo-action-language-toolchain
 jobs:
   signed-image-gate:
     name: verified digest gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 20
     steps:
-      - name: Require signed production images
+      - name: Require signed baseline and measurement images
         env:
           GH_TOKEN: ${{ github.token }}
           BASELINE_SHA: ${{ env.BASELINE_SHA }}
           CANDIDATE_SHA: ${{ env.CANDIDATE_SHA }}
           IMAGE_REPO: ${{ env.IMAGE_REPO }}
+          MEASUREMENT_IMAGE_REPO: ${{ env.MEASUREMENT_IMAGE_REPO }}
         run: |
           set -euo pipefail
-          verify_digest() {
-            local sha="$1"
-            local manifest digest
-            manifest=$(docker buildx imagetools inspect "$IMAGE_REPO:$sha" --format '{{json .Manifest}}' 2>/dev/null) || return 2
+          manifest=$(docker buildx imagetools inspect "$IMAGE_REPO:$BASELINE_SHA" --format '{{json .Manifest}}' 2>/dev/null)
+          digest=$(printf '%s' "$manifest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          gh attestation verify "oci://$IMAGE_REPO@$digest" --repo nhestrompia/proofci             --signer-workflow nhestrompia/proofci/.github/workflows/ci.yml             --source-ref refs/heads/main --source-digest "$BASELINE_SHA" >/dev/null
+          echo "verified baseline $IMAGE_REPO@$digest"
+
+          verify_measurement() {
+            local tag="$1" manifest digest
+            manifest=$(docker buildx imagetools inspect "$MEASUREMENT_IMAGE_REPO:$tag" --format '{{json .Manifest}}' 2>/dev/null)
             digest=$(printf '%s' "$manifest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
-            gh attestation verify "oci://$IMAGE_REPO@$digest" --repo nhestrompia/proofci \
-              --signer-workflow nhestrompia/proofci/.github/workflows/ci.yml \
-              --source-ref refs/heads/main --source-digest "$sha" >/tmp/attestation.log 2>&1 || return 1
-            printf '%s\n' "$digest"
-            return 0
+            gh attestation verify "oci://$MEASUREMENT_IMAGE_REPO@$digest" --repo nhestrompia/proofci-demo               --signer-workflow nhestrompia/proofci-demo/.github/workflows/measurement-release.yml               --source-ref refs/heads/bench/action-language-candidate-20261204 --source-digest "$CANDIDATE_SHA" >/dev/null
+            echo "verified measurement $MEASUREMENT_IMAGE_REPO@$digest"
           }
-
-          if ! baseline_digest=$(verify_digest "$BASELINE_SHA"); then
-            echo "::error::The signed baseline production image for $BASELINE_SHA is unavailable or does not verify."
-            cat /tmp/attestation.log 2>/dev/null || true
-            exit 1
-          fi
-          echo "verified baseline $IMAGE_REPO@$baseline_digest"
-
-          deadline=$(( $(date +%s) + 13500 ))
-          attempt=0
-          while true; do
-            attempt=$(( attempt + 1 ))
-            if candidate_digest=$(verify_digest "$CANDIDATE_SHA"); then
-              echo "verified candidate $IMAGE_REPO@$candidate_digest"
-              echo "candidate_digest=$candidate_digest" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            status=$?
-            if [ "$(date +%s)" -ge "$deadline" ]; then
-              echo "::error::Timed out waiting for a verified production image for $CANDIDATE_SHA."
-              cat /tmp/attestation.log 2>/dev/null || true
-              exit 1
-            fi
-            echo "waiting for verified candidate image (attempt $attempt, status $status)"
-            sleep 60
-          done
+          verify_measurement "$CANDIDATE_SHA"
+          verify_measurement "$CANDIDATE_SHA-rust"
+          verify_measurement "$CANDIDATE_SHA-typescript"
   measure:
     name: ${{ matrix.treatment }} ${{ matrix.case }} sample ${{ matrix.sample }}
     needs: signed-image-gate
@@ -107,7 +87,7 @@ jobs:
           docker version > action-timing-evidence/docker-version.txt 2>&1 || true
           docker info > action-timing-evidence/docker-info-before.txt 2>&1 || true
           docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
-          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
+          if docker image ls --format '{{.Repository}}' | grep -Eq '^ghcr.io/nhestrompia/proofci(-demo-action-language)?-toolchain$'; then
             echo "::error::This runner already has a ProofCI toolchain image; it is not a cold measurement runner."
             exit 1
           fi
@@ -127,7 +107,7 @@ jobs:
         id: cold-candidate
         if: matrix.treatment == 'candidate'
         continue-on-error: true
-        uses: nhestrompia/proofci@81a01741cd0b972171fd76582b6ec76a01cd3102
+        uses: nhestrompia/proofci-demo@103fd276eee0ce00088001158eb76b71d994aa31
         with:
           path: ${{ matrix.case == 'ledger-comment' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
