@@ -9,7 +9,7 @@ permissions:
   pull-requests: read
 env:
   BASELINE_SHA: df999d43daa1e59fe4ab3d3c47e71d0035266b09
-  CANDIDATE_SHA: 81a01741cd0b972171fd76582b6ec76a01cd3102
+  CANDIDATE_SHA: 103fd276eee0ce00088001158eb76b71d994aa31
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   IMAGE_REPO: ghcr.io/nhestrompia/proofci-toolchain
   MEASUREMENT_IMAGE_REPO: ghcr.io/nhestrompia/proofci-demo-action-language-toolchain
