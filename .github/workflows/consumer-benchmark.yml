@@ -1,7 +1,7 @@
-name: ProofCI hosted Action cold-start timing
+name: ProofCI layer-parallel hosted Action timing
 on:
   push:
-    branches: [bench/action-timing-positive-20261204]
+    branches: [bench/action-layered-measurement-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,7 +9,7 @@ permissions:
   pull-requests: read
 jobs:
   measure:
-    name: ${{ matrix.case }} sample ${{ matrix.sample }}
+    name: ${{ matrix.treatment }} ${{ matrix.case }} sample ${{ matrix.sample }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -20,18 +20,62 @@ jobs:
             path: .
             sample: 1
             expected: pass
+            treatment: control
           - case: ledger-comment
             path: .
             sample: 2
             expected: pass
+            treatment: control
           - case: uniswap-comment
             path: benchmarks/uniswap
             sample: 1
             expected: pass
+            treatment: control
           - case: uniswap-comment
             path: benchmarks/uniswap
             sample: 2
             expected: pass
+            treatment: control
+          - case: ledger-comment
+            path: .
+            sample: 1
+            expected: pass
+            treatment: candidate
+          - case: ledger-comment
+            path: .
+            sample: 2
+            expected: pass
+            treatment: candidate
+          - case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 1
+            expected: pass
+            treatment: candidate
+          - case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 2
+            expected: pass
+            treatment: candidate
+          - case: ledger-comment
+            path: .
+            sample: 1
+            expected: pass
+            treatment: concurrency
+          - case: ledger-comment
+            path: .
+            sample: 2
+            expected: pass
+            treatment: concurrency
+          - case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 1
+            expected: pass
+            treatment: concurrency
+          - case: uniswap-comment
+            path: benchmarks/uniswap
+            sample: 2
+            expected: pass
+            treatment: concurrency
     steps:
       - name: Record runner context
         run: |
@@ -39,6 +83,7 @@ jobs:
           mkdir -p action-timing-evidence
           {
             echo "case=${{ matrix.case }}"
+            echo "treatment=${{ matrix.treatment }}"
             echo "sample=${{ matrix.sample }}"
             echo "expected=${{ matrix.expected }}"
             echo "run_id=${{ github.run_id }}"
@@ -61,25 +106,64 @@ jobs:
           docker info > action-timing-evidence/docker-info-before.txt 2>&1 || true
           docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
 
-      - name: cold check
-        id: cold
+      - name: cold control check
+        id: cold-control
+        if: matrix.treatment == 'control'
         continue-on-error: true
         uses: nhestrompia/proofci@df999d43daa1e59fe4ab3d3c47e71d0035266b09
         with:
           path: ${{ matrix.path }}
           base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
-          artifact-name: proofci-report-${{ matrix.case }}-${{ matrix.sample }}-cold-r${{ github.run_attempt }}
+          artifact-name: proofci-report-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-cold-r${{ github.run_attempt }}
+
+      - name: cold candidate check
+        id: cold-candidate
+        if: matrix.treatment == 'candidate'
+        continue-on-error: true
+        uses: nhestrompia/proofci-demo@2a001a8d55d1017f426a33c095b8bf377338ab2f
+        with:
+          path: ${{ matrix.path }}
+          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+          artifact-name: proofci-report-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-cold-r${{ github.run_attempt }}
+
+      - name: cold concurrency check
+        id: cold-concurrency
+        if: matrix.treatment == 'concurrency'
+        continue-on-error: true
+        uses: nhestrompia/proofci-demo@a1698d0ae517829f5c7807a3da2860604d515cb6
+        with:
+          path: ${{ matrix.path }}
+          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+          artifact-name: proofci-report-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-cold-r${{ github.run_attempt }}
 
       - name: Preserve cold evidence and reset only the Action workspace
         if: always()
         env:
-          REPORT: ${{ steps.cold.outputs.report }}
-          PASSED: ${{ steps.cold.outputs.passed }}
+          CONTROL_REPORT: ${{ steps['cold-control'].outputs.report }}
+          CANDIDATE_REPORT: ${{ steps['cold-candidate'].outputs.report }}
+          CONCURRENCY_REPORT: ${{ steps['cold-concurrency'].outputs.report }}
+          CONTROL_PASSED: ${{ steps['cold-control'].outputs.passed }}
+          CANDIDATE_PASSED: ${{ steps['cold-candidate'].outputs.passed }}
+          CONCURRENCY_PASSED: ${{ steps['cold-concurrency'].outputs.passed }}
+          CONTROL_OUTCOME: ${{ steps['cold-control'].outcome }}
+          CANDIDATE_OUTCOME: ${{ steps['cold-candidate'].outcome }}
+          CONCURRENCY_OUTCOME: ${{ steps['cold-concurrency'].outcome }}
+          CONTROL_CONCLUSION: ${{ steps['cold-control'].conclusion }}
+          CANDIDATE_CONCLUSION: ${{ steps['cold-candidate'].conclusion }}
+          CONCURRENCY_CONCLUSION: ${{ steps['cold-concurrency'].conclusion }}
+          TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
           mkdir -p action-timing-evidence/cold
-          echo "${{ steps.cold.outcome }}" > action-timing-evidence/cold/step-outcome
-          echo "${{ steps.cold.conclusion }}" > action-timing-evidence/cold/step-conclusion
+          if [ "$TREATMENT" = control ]; then
+            REPORT="$CONTROL_REPORT"; PASSED="$CONTROL_PASSED"; OUTCOME="$CONTROL_OUTCOME"; CONCLUSION="$CONTROL_CONCLUSION"
+          elif [ "$TREATMENT" = candidate ]; then
+            REPORT="$CANDIDATE_REPORT"; PASSED="$CANDIDATE_PASSED"; OUTCOME="$CANDIDATE_OUTCOME"; CONCLUSION="$CANDIDATE_CONCLUSION"
+          else
+            REPORT="$CONCURRENCY_REPORT"; PASSED="$CONCURRENCY_PASSED"; OUTCOME="$CONCURRENCY_OUTCOME"; CONCLUSION="$CONCURRENCY_CONCLUSION"
+          fi
+          echo "$OUTCOME" > action-timing-evidence/cold/step-outcome
+          echo "$CONCLUSION" > action-timing-evidence/cold/step-conclusion
           echo "$PASSED" > action-timing-evidence/cold/passed
           echo "$REPORT" > action-timing-evidence/cold/report-path
           echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/cold/ended.env
@@ -91,25 +175,64 @@ jobs:
           docker image ls --digests > action-timing-evidence/cold/docker-images-after.txt 2>&1 || true
           if [ -d .proofci ]; then mv .proofci "$RUNNER_TEMP/proofci-cold-workspace"; fi
 
-      - name: warm check
-        id: warm
+      - name: warm control check
+        id: warm-control
+        if: matrix.treatment == 'control'
         continue-on-error: true
         uses: nhestrompia/proofci@df999d43daa1e59fe4ab3d3c47e71d0035266b09
         with:
           path: ${{ matrix.path }}
           base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
-          artifact-name: proofci-report-${{ matrix.case }}-${{ matrix.sample }}-warm-r${{ github.run_attempt }}
+          artifact-name: proofci-report-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-warm-r${{ github.run_attempt }}
+
+      - name: warm candidate check
+        id: warm-candidate
+        if: matrix.treatment == 'candidate'
+        continue-on-error: true
+        uses: nhestrompia/proofci-demo@2a001a8d55d1017f426a33c095b8bf377338ab2f
+        with:
+          path: ${{ matrix.path }}
+          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+          artifact-name: proofci-report-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-warm-r${{ github.run_attempt }}
+
+      - name: warm concurrency check
+        id: warm-concurrency
+        if: matrix.treatment == 'concurrency'
+        continue-on-error: true
+        uses: nhestrompia/proofci-demo@a1698d0ae517829f5c7807a3da2860604d515cb6
+        with:
+          path: ${{ matrix.path }}
+          base: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+          artifact-name: proofci-report-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-warm-r${{ github.run_attempt }}
 
       - name: Preserve warm evidence
         if: always()
         env:
-          REPORT: ${{ steps.warm.outputs.report }}
-          PASSED: ${{ steps.warm.outputs.passed }}
+          CONTROL_REPORT: ${{ steps['warm-control'].outputs.report }}
+          CANDIDATE_REPORT: ${{ steps['warm-candidate'].outputs.report }}
+          CONCURRENCY_REPORT: ${{ steps['warm-concurrency'].outputs.report }}
+          CONTROL_PASSED: ${{ steps['warm-control'].outputs.passed }}
+          CANDIDATE_PASSED: ${{ steps['warm-candidate'].outputs.passed }}
+          CONCURRENCY_PASSED: ${{ steps['warm-concurrency'].outputs.passed }}
+          CONTROL_OUTCOME: ${{ steps['warm-control'].outcome }}
+          CANDIDATE_OUTCOME: ${{ steps['warm-candidate'].outcome }}
+          CONCURRENCY_OUTCOME: ${{ steps['warm-concurrency'].outcome }}
+          CONTROL_CONCLUSION: ${{ steps['warm-control'].conclusion }}
+          CANDIDATE_CONCLUSION: ${{ steps['warm-candidate'].conclusion }}
+          CONCURRENCY_CONCLUSION: ${{ steps['warm-concurrency'].conclusion }}
+          TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
           mkdir -p action-timing-evidence/warm
-          echo "${{ steps.warm.outcome }}" > action-timing-evidence/warm/step-outcome
-          echo "${{ steps.warm.conclusion }}" > action-timing-evidence/warm/step-conclusion
+          if [ "$TREATMENT" = control ]; then
+            REPORT="$CONTROL_REPORT"; PASSED="$CONTROL_PASSED"; OUTCOME="$CONTROL_OUTCOME"; CONCLUSION="$CONTROL_CONCLUSION"
+          elif [ "$TREATMENT" = candidate ]; then
+            REPORT="$CANDIDATE_REPORT"; PASSED="$CANDIDATE_PASSED"; OUTCOME="$CANDIDATE_OUTCOME"; CONCLUSION="$CANDIDATE_CONCLUSION"
+          else
+            REPORT="$CONCURRENCY_REPORT"; PASSED="$CONCURRENCY_PASSED"; OUTCOME="$CONCURRENCY_OUTCOME"; CONCLUSION="$CONCURRENCY_CONCLUSION"
+          fi
+          echo "$OUTCOME" > action-timing-evidence/warm/step-outcome
+          echo "$CONCLUSION" > action-timing-evidence/warm/step-conclusion
           echo "$PASSED" > action-timing-evidence/warm/passed
           echo "$REPORT" > action-timing-evidence/warm/report-path
           echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/warm/ended.env
@@ -124,11 +247,23 @@ jobs:
       - name: Require the expected verdicts
         if: always()
         env:
-          COLD: ${{ steps.cold.outcome }}
-          WARM: ${{ steps.warm.outcome }}
+          COLD_CONTROL: ${{ steps['cold-control'].outcome }}
+          COLD_CANDIDATE: ${{ steps['cold-candidate'].outcome }}
+          WARM_CONTROL: ${{ steps['warm-control'].outcome }}
+          WARM_CANDIDATE: ${{ steps['warm-candidate'].outcome }}
+          COLD_CONCURRENCY: ${{ steps['cold-concurrency'].outcome }}
+          WARM_CONCURRENCY: ${{ steps['warm-concurrency'].outcome }}
+          TREATMENT: ${{ matrix.treatment }}
           EXPECTED: ${{ matrix.expected }}
         run: |
           set -euo pipefail
+          if [ "$TREATMENT" = control ]; then
+            COLD="$COLD_CONTROL"; WARM="$WARM_CONTROL"
+          elif [ "$TREATMENT" = candidate ]; then
+            COLD="$COLD_CANDIDATE"; WARM="$WARM_CANDIDATE"
+          else
+            COLD="$COLD_CONCURRENCY"; WARM="$WARM_CONCURRENCY"
+          fi
           if [ "$EXPECTED" = pass ]; then
             test "$COLD" = success && test "$WARM" = success
           else
@@ -139,6 +274,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: action-timing-evidence-${{ matrix.case }}-${{ matrix.sample }}-r${{ github.run_attempt }}
+          name: action-timing-evidence-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.sample }}-r${{ github.run_attempt }}
           path: action-timing-evidence/
           if-no-files-found: error
