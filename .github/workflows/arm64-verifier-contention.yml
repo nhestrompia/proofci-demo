@@ -15,10 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - treatment: exact-load-control
+          - treatment: continuous-control
             patch: "false"
             repeats: 1
-          - treatment: shared-budget-load
+          - treatment: continuous-budget
             patch: "true"
             repeats: 3
     steps:
@@ -67,22 +67,43 @@ jobs:
           cd proofci-src
           start=$(date +%s)
           docker build -q -f toolchain/Release.Dockerfile --build-arg BASE="$base" -t proofci-toolchain:experiment . > ../evidence/image-id.txt
-          echo "release_build_seconds=$(( $(date +%s) - start ))" | tee -a ../evidence/context.txt
+          echo "release_build_seconds=$(( $(date +%s) - start ))" | tee -a evidence/context.txt
       - name: Allow nested sandboxes on this disposable runner
         run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Run nested and weak-guarantee scenarios under competition
+      - name: Run nested and weak-guarantee scenarios under continuous competition
         env:
           REPEATS: ${{ matrix.repeats }}
         run: |
           set -uo pipefail
           cd proofci-src
-          scenarios=(
-            ts-opt-bridge-mistranslated-nested
-            ts-weak-guarantees
-            ts-opt-baseline
-            ts-text-baseline
-            ts-baseline
-          )
+          cat > load-harness.sh <<'SH'
+          #!/bin/sh
+          set -u
+          mkdir -p /tmp/target-out /tmp/load-a-out /tmp/load-b-out
+          python3 -m tests.run_scenarios --jobs 2 --output /tmp/target-out \
+            ts-weak-guarantees ts-opt-bridge-mistranslated-nested ts-vacuous-postcondition \
+            >/tmp/target.log 2>&1 &
+          target=$!
+          load_loop() {
+            outdir=$1
+            shift
+            while kill -0 "$target" 2>/dev/null; do
+              for scenario in "$@"; do
+                if ! kill -0 "$target" 2>/dev/null; then
+                  break
+                fi
+                python3 -m tests.run_scenarios --jobs 1 --output "$outdir" "$scenario" >>"$outdir.log" 2>&1
+              done
+            done
+          }
+          load_loop /tmp/load-a-out ts-opt-baseline ts-vacuous-postcondition ts-text-baseline ts-trivial-implementation &
+          load_loop /tmp/load-b-out ts-baseline ts-trivial-implementation ts-opt-baseline ts-vacuous-postcondition &
+          wait "$target"
+          status=$?
+          cp /tmp/target-out/*.json /scenarios/ 2>/dev/null || true
+          cat /tmp/target.log
+          exit "$status"
+          SH
           : > ../evidence/harness-exit.txt
           for repeat in $(seq 1 "$REPEATS"); do
             out="$RUNNER_TEMP/scenarios-$repeat"
@@ -94,8 +115,8 @@ jobs:
               --security-opt seccomp=action/seccomp.json --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
               -v "$PWD:/src:ro" -v "$out:/scenarios" -w /src \
               -e PYTHONPATH=/src -e PYTHONDONTWRITEBYTECODE=1 \
-              --entrypoint python3 proofci-toolchain:experiment \
-              -m tests.run_scenarios --jobs 4 --output /scenarios "${scenarios[@]}" >/dev/null
+              --entrypoint sh proofci-toolchain:experiment \
+              /src/load-harness.sh >/dev/null
             (
               while [ "$(docker inspect -f '{{.State.Running}}' proofci-exp 2>/dev/null)" = true ]; do
                 echo "--- $(date -u +%H:%M:%S)"
