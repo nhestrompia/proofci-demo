@@ -1,0 +1,192 @@
+name: arm64 verifier contention
+on:
+  push:
+    branches: [bench/arm64-verifier-budget-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  measure:
+    name: ${{ matrix.treatment }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - treatment: exact-alone
+            patch: "false"
+            jobs: 1
+            repeats: 1
+            competing: "false"
+            verifier_env: ""
+          - treatment: exact-contended
+            patch: "false"
+            jobs: 4
+            repeats: 1
+            competing: "true"
+            verifier_env: ""
+          - treatment: exact-throttled
+            patch: "false"
+            jobs: 4
+            repeats: 3
+            competing: "true"
+            verifier_env: "PROOFCI_BRIDGE_JOBS=1 PROOFCI_PARALLEL_JUDGES=1 PROOFCI_PIPELINE_WORKERS=2"
+          - treatment: budget-contended
+            patch: "true"
+            jobs: 4
+            repeats: 3
+            competing: "true"
+            verifier_env: ""
+          - treatment: budget-throttled
+            patch: "true"
+            jobs: 4
+            repeats: 3
+            competing: "true"
+            verifier_env: "PROOFCI_BRIDGE_JOBS=1 PROOFCI_PARALLEL_JUDGES=1 PROOFCI_PIPELINE_WORKERS=2"
+          - treatment: budget-jobs2
+            patch: "true"
+            jobs: 2
+            repeats: 3
+            competing: "true"
+            verifier_env: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record runner CPU reality
+        run: |
+          mkdir -p evidence
+          {
+            echo "treatment=${{ matrix.treatment }}"
+            echo "patch=${{ matrix.patch }}"
+            echo "jobs=${{ matrix.jobs }}"
+            echo "repeats=${{ matrix.repeats }}"
+            echo "competing=${{ matrix.competing }}"
+            echo "verifier_env=${{ matrix.verifier_env }}"
+            echo "nproc=$(nproc)"
+            echo "cpuinfo_processors=$(grep -c '^processor' /proc/cpuinfo)"
+            echo "cgroup_v2_cpu_max=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unavailable)"
+            echo "cgroup_v1_quota=$(cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us 2>/dev/null || echo unavailable)"
+            echo "cgroup_v1_period=$(cat /sys/fs/cgroup/cpu/cpu.cfs_period_us 2>/dev/null || echo unavailable)"
+            echo "runner=${{ runner.name }} ${{ runner.os }} ${{ runner.arch }}"
+            echo "sha=${{ github.sha }}"
+          } | tee evidence/context.txt
+      - name: Log in to read the toolchain base
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Check out the exact proofci head and optional experiment patch
+        run: |
+          set -euo pipefail
+          git clone -q --filter=blob:none --no-checkout https://github.com/nhestrompia/proofci.git proofci-src
+          cd proofci-src
+          git fetch -q --depth=1 origin a26553553149853e3d3286feda08e0a422ddb360
+          git checkout -q FETCH_HEAD
+          echo "proofci_head=$(git rev-parse HEAD)" | tee -a ../evidence/context.txt
+          if [ "${{ matrix.patch }}" = true ]; then
+            git apply ../experiments/cpu-budget.patch
+            echo "patch_applied=yes" | tee -a ../evidence/context.txt
+            git diff --stat | tee ../evidence/patch-stat.txt
+          else
+            echo "patch_applied=no" | tee -a ../evidence/context.txt
+          fi
+      - name: Build the experiment image from the published base
+        run: |
+          set -euo pipefail
+          base=ghcr.io/nhestrompia/proofci-toolchain:base-e98a0bfa55e5e26e-arm64
+          start=$(date +%s)
+          docker pull -q "$base" >/dev/null
+          echo "base_pull_seconds=$(( $(date +%s) - start ))" | tee -a evidence/context.txt
+          cd proofci-src
+          start=$(date +%s)
+          docker build -q -f toolchain/Release.Dockerfile --build-arg BASE="$base" -t proofci-toolchain:experiment . > ../evidence/image-id.txt
+          echo "release_build_seconds=$(( $(date +%s) - start ))" | tee -a ../evidence/context.txt
+      - name: Allow nested sandboxes on this disposable runner
+        run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Run nested and competing scenarios
+        env:
+          JOBS: ${{ matrix.jobs }}
+          REPEATS: ${{ matrix.repeats }}
+          COMPETING: ${{ matrix.competing }}
+          VERIFIER_ENV: ${{ matrix.verifier_env }}
+        run: |
+          set -uo pipefail
+          cd proofci-src
+          scenarios=(ts-opt-bridge-mistranslated-nested)
+          if [ "$COMPETING" = true ]; then
+            scenarios+=(ts-opt-baseline ts-text-baseline ts-baseline)
+          fi
+          : > ../evidence/harness-exit.txt
+          for repeat in $(seq 1 "$REPEATS"); do
+            out="$RUNNER_TEMP/scenarios-$repeat"
+            mkdir -p "$out"
+            chmod 777 "$out"
+            docker rm -f proofci-exp >/dev/null 2>&1 || true
+            args=(docker run --name proofci-exp -d --network none
+              --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777
+              --security-opt seccomp=action/seccomp.json --security-opt apparmor=unconfined --security-opt systempaths=unconfined
+              -v "$PWD:/src:ro" -v "$out:/scenarios" -w /src
+              -e PYTHONPATH=/src -e PYTHONDONTWRITEBYTECODE=1)
+            if [ -n "$VERIFIER_ENV" ]; then
+              for pair in $VERIFIER_ENV; do args+=(-e "$pair"); done
+            fi
+            args+=(--entrypoint python3 proofci-toolchain:experiment -m tests.run_scenarios --jobs "$JOBS" --output /scenarios "${scenarios[@]}")
+            "${args[@]}" >/dev/null
+            (
+              while [ "$(docker inspect -f '{{.State.Running}}' proofci-exp 2>/dev/null)" = true ]; do
+                echo "--- $(date -u +%H:%M:%S)"
+                docker exec proofci-exp sh -c 'ps -ef 2>/dev/null || ps' 2>&1 || true
+                sleep 15
+              done
+            ) > "../evidence/processes-$repeat.txt" 2>&1 &
+            monitor=$!
+            status=$(docker wait proofci-exp 2>/dev/null || echo docker-wait-error)
+            wait "$monitor" 2>/dev/null || true
+            docker logs proofci-exp > "../evidence/scenarios-$repeat.log" 2>&1 || true
+            docker rm -v proofci-exp >/dev/null 2>&1 || true
+            echo "$repeat,$status" >> ../evidence/harness-exit.txt
+            cp -r "$out" "../evidence/scenarios-$repeat" 2>/dev/null || true
+          done
+      - name: Summarize deep4 and lane timings
+        run: |
+          python3 - <<'PY'
+          import csv, json, pathlib
+          root = pathlib.Path('evidence')
+          rows = []
+          for report in sorted(root.glob('scenarios-*/ts-opt-bridge-mistranslated-nested.json')):
+              repeat = report.parent.name.rsplit('-', 1)[-1]
+              data = json.loads(report.read_text())
+              timings = data.get('timings_seconds') or {}
+              deep4 = next((f for f in data.get('functions', []) if f.get('function', '').endswith('::deep4')), {})
+              rows.append({
+                  'repeat': repeat,
+                  'passed': data.get('passed'),
+                  'deep4_status': deep4.get('status'),
+                  'deep4_seconds': deep4.get('seconds'),
+                  'deep4_reason': deep4.get('reason'),
+                  'bridge': timings.get('bridge'),
+                  'contract': timings.get('contract'),
+                  'vacuity': timings.get('vacuity'),
+                  'proofs': timings.get('proofs'),
+                  'total': timings.get('total'),
+              })
+          fields = ['repeat','passed','deep4_status','deep4_seconds','deep4_reason','bridge','contract','vacuity','proofs','total']
+          with (root / 'results.tsv').open('w', newline='') as stream:
+              writer = csv.DictWriter(stream, fields, delimiter='\t')
+              writer.writeheader()
+              writer.writerows(rows)
+          print((root / 'results.tsv').read_text())
+          print('harness exits:')
+          print((root / 'harness-exit.txt').read_text())
+          logs = sorted(root.glob('scenarios-*.log'))
+          for log in logs:
+              hits = [line for line in log.read_text(errors='replace').splitlines() if 'ts-opt-bridge-mistranslated-nested' in line]
+              print(log.name, *hits, sep='\n  ')
+          PY
+      - name: Upload contention evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-${{ matrix.treatment }}-r${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
