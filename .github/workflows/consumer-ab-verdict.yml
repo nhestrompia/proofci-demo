@@ -9,7 +9,7 @@ permissions:
   pull-requests: read
 env:
   BASELINE_SHA: df999d43daa1e59fe4ab3d3c47e71d0035266b09
-  CANDIDATE_SHA: db990efd605ba215c46b58b37fde5449addafd98
+  CANDIDATE_SHA: ad7cdf2b31302d1f90e416fe741a509f5c5b4acc
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   COMMENT_HEAD: f4ee1811db2bf3c807910df309c9a157efe05b39
   COMPAT_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:f32a5681cadae16302b4c11ff4baa0b9c92651ed9ef80ba2c9f3c7af0d854922
