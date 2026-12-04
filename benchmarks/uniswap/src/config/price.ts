@@ -93,5 +93,5 @@ export function deriveAuctionTickSpacing(floorPriceX96: bigint): bigint {
  */
 export function deriveAuctionPricing(rawFloorPriceX96: bigint): { floorPriceX96: bigint; tickSpacing: bigint } {
   const tickSpacing = deriveAuctionTickSpacing(rawFloorPriceX96)
-  return { floorPriceX96: rawFloorPriceX96 - (rawFloorPriceX96 % tickSpacing), tickSpacing }
+  return { floorPriceX96: rawFloorPriceX96 - (rawFloorPriceX96 % tickSpacing) + tickSpacing, tickSpacing }
 }
