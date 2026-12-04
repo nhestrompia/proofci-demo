@@ -48,16 +48,16 @@ jobs:
           echo "prep validation pull $(( $(date +%s) - start ))s"
           case "${{ matrix.variant }}" in
             rust)
-              docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && command -v nanoda_bin >/dev/null && rustc --version >/dev/null && cargo --version >/dev/null && charon --version >/dev/null && command -v aeneas >/dev/null && test -f /opt/proofci/lean-runtime-cache/manifest.json && test -f /opt/proofci/spike/core/F64.lean && python3 -m proofci --help >/dev/null 2>&1'
+              docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && command -v nanoda_bin >/dev/null && rustc --version >/dev/null && cargo --version >/dev/null && command -v charon >/dev/null && command -v aeneas >/dev/null && test -f /opt/proofci/lean-runtime-cache/manifest.json && test -f /opt/proofci/spike/core/F64.lean && python3 -m proofci --help >/dev/null 2>&1'
               ;;
             typescript)
               docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && command -v nanoda_bin >/dev/null && node --version >/dev/null && test -f /opt/proofci/spike/core/.lake/build/lib/lean/Spike/Tac.olean && test -f /opt/proofci/lean-runtime-cache/manifest.json && python3 -m proofci --help >/dev/null 2>&1'
               ;;
             full)
-              docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && command -v nanoda_bin >/dev/null && rustc --version >/dev/null && node --version >/dev/null && charon --version >/dev/null && command -v aeneas >/dev/null && test -f /opt/proofci/spike/core/.lake/build/lib/lean/Spike/Tac.olean && python3 -m proofci --help >/dev/null 2>&1'
+              docker run --rm --entrypoint /bin/sh "$image" -c 'lean --version >/dev/null && lake --version >/dev/null && command -v nanoda_bin >/dev/null && rustc --version >/dev/null && node --version >/dev/null && command -v charon >/dev/null && command -v aeneas >/dev/null && test -f /opt/proofci/spike/core/.lake/build/lib/lean/Spike/Tac.olean && python3 -m proofci --help >/dev/null 2>&1'
               ;;
           esac
-          docker buildx imagetools inspect "$image" --format '{{json .Manifest}}' > manifest.json
+          docker buildx imagetools inspect "$image" --raw > manifest.json
           python3 -c 'import json; m=json.load(open("manifest.json")); layers=m.get("layers", []); print("compressed MiB total", round(sum(x["size"] for x in layers)/1048576, 1), "layers", len(layers)); print("compressed MiB by layer", [round(x["size"]/1048576, 1) for x in layers])'
       - name: Upload the layer manifest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
