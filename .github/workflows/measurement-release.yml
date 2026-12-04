@@ -1,7 +1,7 @@
 name: measurement-release
 on:
   push:
-    branches: [bench/action-layered-candidate-20261204]
+    branches: [bench/action-concurrency-candidate-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: toolchain/Repartitioned.Dockerfile
+          file: toolchain/TunedControl.Dockerfile
           build-args: SOURCE=${{ env.SOURCE }}
           platforms: linux/${{ matrix.arch }}
           provenance: false
@@ -89,4 +89,4 @@ jobs:
           digest="${{ steps.combine.outputs.digest }}"
           gh attestation verify "oci://$REPO@$digest" --repo "${{ github.repository }}" \
             --signer-workflow "${{ github.repository }}/.github/workflows/measurement-release.yml" \
-            --source-ref refs/heads/bench/action-layered-candidate-20261204 --source-digest "${{ github.sha }}"
+            --source-ref refs/heads/bench/action-concurrency-candidate-20261204 --source-digest "${{ github.sha }}"

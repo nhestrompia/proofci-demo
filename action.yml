@@ -119,6 +119,39 @@ runs:
       shell: bash
       run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
+    - name: Tune Docker pull concurrency
+      shell: bash
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      run: |
+        set -euo pipefail
+        if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
+          echo "::notice::Not tuning Docker concurrency outside an ephemeral GitHub-hosted runner."
+          exit 0
+        fi
+        python3 - <<'PY'
+        import json, pathlib
+        path = pathlib.Path('/tmp/proofci-daemon.json')
+        source = pathlib.Path('/etc/docker/daemon.json')
+        data = {}
+        if source.exists():
+            try:
+                data = json.loads(source.read_text())
+            except json.JSONDecodeError:
+                raise SystemExit('the existing Docker daemon configuration is not valid JSON')
+        data['max-concurrent-downloads'] = 8
+        path.write_text(json.dumps(data, indent=2, sort_keys=True) + '\n')
+        PY
+        if sudo cmp -s /tmp/proofci-daemon.json /etc/docker/daemon.json 2>/dev/null; then
+          echo "Docker pull concurrency already tuned"
+          exit 0
+        fi
+        start=$(date +%s)
+        sudo cp /tmp/proofci-daemon.json /etc/docker/daemon.json
+        sudo systemctl restart docker
+        timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 0.2; done'
+        echo "Configured eight concurrent Docker downloads in $(( $(date +%s) - start ))s"
+
     - name: Resolve, verify and pull the toolchain
       id: image
       shell: bash
@@ -160,7 +193,7 @@ runs:
           # repository's CI workflow, from main, at exactly this commit.
           if ! gh attestation verify "oci://$repo@$digest" --repo "$ACTION_REPOSITORY" \
                 --signer-workflow "$ACTION_REPOSITORY/.github/workflows/measurement-release.yml" \
-                --source-ref refs/heads/bench/action-layered-candidate-20261204 --source-digest "$commit" >/dev/null; then
+                --source-ref refs/heads/bench/action-concurrency-candidate-20261204 --source-digest "$commit" >/dev/null; then
             echo "::error::The toolchain image $repo@$digest has no valid provenance for $ACTION_REPOSITORY@$commit; refusing to run it."
             exit 1
           fi
