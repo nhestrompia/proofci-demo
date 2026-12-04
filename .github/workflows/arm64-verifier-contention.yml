@@ -67,7 +67,7 @@ jobs:
           cd proofci-src
           start=$(date +%s)
           docker build -q -f toolchain/Release.Dockerfile --build-arg BASE="$base" -t proofci-toolchain:experiment . > ../evidence/image-id.txt
-          echo "release_build_seconds=$(( $(date +%s) - start ))" | tee -a evidence/context.txt
+          echo "release_build_seconds=$(( $(date +%s) - start ))" | tee -a ../evidence/context.txt
       - name: Allow nested sandboxes on this disposable runner
         run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run nested and weak-guarantee scenarios under continuous competition
