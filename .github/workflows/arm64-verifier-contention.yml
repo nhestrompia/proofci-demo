@@ -15,42 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - treatment: exact-alone
+          - treatment: exact-load-control
             patch: "false"
-            jobs: 1
             repeats: 1
-            competing: "false"
-            verifier_env: ""
-          - treatment: exact-contended
-            patch: "false"
-            jobs: 4
-            repeats: 1
-            competing: "true"
-            verifier_env: ""
-          - treatment: exact-throttled
-            patch: "false"
-            jobs: 4
-            repeats: 3
-            competing: "true"
-            verifier_env: "PROOFCI_BRIDGE_JOBS=1 PROOFCI_PARALLEL_JUDGES=1 PROOFCI_PIPELINE_WORKERS=2"
-          - treatment: budget-contended
+          - treatment: shared-budget-load
             patch: "true"
-            jobs: 4
             repeats: 3
-            competing: "true"
-            verifier_env: ""
-          - treatment: budget-throttled
-            patch: "true"
-            jobs: 4
-            repeats: 3
-            competing: "true"
-            verifier_env: "PROOFCI_BRIDGE_JOBS=1 PROOFCI_PARALLEL_JUDGES=1 PROOFCI_PIPELINE_WORKERS=2"
-          - treatment: budget-jobs2
-            patch: "true"
-            jobs: 2
-            repeats: 3
-            competing: "true"
-            verifier_env: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,10 +31,7 @@ jobs:
           {
             echo "treatment=${{ matrix.treatment }}"
             echo "patch=${{ matrix.patch }}"
-            echo "jobs=${{ matrix.jobs }}"
             echo "repeats=${{ matrix.repeats }}"
-            echo "competing=${{ matrix.competing }}"
-            echo "verifier_env=${{ matrix.verifier_env }}"
             echo "nproc=$(nproc)"
             echo "cpuinfo_processors=$(grep -c '^processor' /proc/cpuinfo)"
             echo "cgroup_v2_cpu_max=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unavailable)"
@@ -103,39 +70,36 @@ jobs:
           echo "release_build_seconds=$(( $(date +%s) - start ))" | tee -a ../evidence/context.txt
       - name: Allow nested sandboxes on this disposable runner
         run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Run nested and competing scenarios
+      - name: Run nested and weak-guarantee scenarios under competition
         env:
-          JOBS: ${{ matrix.jobs }}
           REPEATS: ${{ matrix.repeats }}
-          COMPETING: ${{ matrix.competing }}
-          VERIFIER_ENV: ${{ matrix.verifier_env }}
         run: |
           set -uo pipefail
           cd proofci-src
-          scenarios=(ts-opt-bridge-mistranslated-nested)
-          if [ "$COMPETING" = true ]; then
-            scenarios+=(ts-opt-baseline ts-text-baseline ts-baseline)
-          fi
+          scenarios=(
+            ts-opt-bridge-mistranslated-nested
+            ts-weak-guarantees
+            ts-opt-baseline
+            ts-text-baseline
+            ts-baseline
+          )
           : > ../evidence/harness-exit.txt
           for repeat in $(seq 1 "$REPEATS"); do
             out="$RUNNER_TEMP/scenarios-$repeat"
             mkdir -p "$out"
             chmod 777 "$out"
             docker rm -f proofci-exp >/dev/null 2>&1 || true
-            args=(docker run --name proofci-exp -d --network none
-              --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777
-              --security-opt seccomp=action/seccomp.json --security-opt apparmor=unconfined --security-opt systempaths=unconfined
-              -v "$PWD:/src:ro" -v "$out:/scenarios" -w /src
-              -e PYTHONPATH=/src -e PYTHONDONTWRITEBYTECODE=1)
-            if [ -n "$VERIFIER_ENV" ]; then
-              for pair in $VERIFIER_ENV; do args+=(-e "$pair"); done
-            fi
-            args+=(--entrypoint python3 proofci-toolchain:experiment -m tests.run_scenarios --jobs "$JOBS" --output /scenarios "${scenarios[@]}")
-            "${args[@]}" >/dev/null
+            docker run --name proofci-exp -d --network none \
+              --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec,mode=1777 \
+              --security-opt seccomp=action/seccomp.json --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
+              -v "$PWD:/src:ro" -v "$out:/scenarios" -w /src \
+              -e PYTHONPATH=/src -e PYTHONDONTWRITEBYTECODE=1 \
+              --entrypoint python3 proofci-toolchain:experiment \
+              -m tests.run_scenarios --jobs 4 --output /scenarios "${scenarios[@]}" >/dev/null
             (
               while [ "$(docker inspect -f '{{.State.Running}}' proofci-exp 2>/dev/null)" = true ]; do
                 echo "--- $(date -u +%H:%M:%S)"
-                docker exec proofci-exp sh -c 'ps -ef 2>/dev/null || ps' 2>&1 || true
+                docker exec proofci-exp sh -c 'for p in /proc/[0-9]*; do printf "%s " "${p#/proc/}"; cat "$p/comm" 2>/dev/null || echo gone; done' 2>&1 || true
                 sleep 15
               done
             ) > "../evidence/processes-$repeat.txt" 2>&1 &
@@ -147,40 +111,53 @@ jobs:
             echo "$repeat,$status" >> ../evidence/harness-exit.txt
             cp -r "$out" "../evidence/scenarios-$repeat" 2>/dev/null || true
           done
-      - name: Summarize deep4 and lane timings
+      - name: Summarize semantic outcomes and lane timings
         run: |
           python3 - <<'PY'
           import csv, json, pathlib
           root = pathlib.Path('evidence')
           rows = []
-          for report in sorted(root.glob('scenarios-*/ts-opt-bridge-mistranslated-nested.json')):
+          for report in sorted(root.glob('scenarios-*/*.json')):
               repeat = report.parent.name.rsplit('-', 1)[-1]
+              scenario = report.stem
+              if scenario not in {'ts-opt-bridge-mistranslated-nested', 'ts-weak-guarantees'}:
+                  continue
               data = json.loads(report.read_text())
               timings = data.get('timings_seconds') or {}
-              deep4 = next((f for f in data.get('functions', []) if f.get('function', '').endswith('::deep4')), {})
-              rows.append({
+              row = {
                   'repeat': repeat,
+                  'scenario': scenario,
                   'passed': data.get('passed'),
-                  'deep4_status': deep4.get('status'),
-                  'deep4_seconds': deep4.get('seconds'),
-                  'deep4_reason': deep4.get('reason'),
                   'bridge': timings.get('bridge'),
                   'contract': timings.get('contract'),
                   'vacuity': timings.get('vacuity'),
                   'proofs': timings.get('proofs'),
+                  'mutation': timings.get('mutation'),
                   'total': timings.get('total'),
-              })
-          fields = ['repeat','passed','deep4_status','deep4_seconds','deep4_reason','bridge','contract','vacuity','proofs','total']
+              }
+              if scenario == 'ts-opt-bridge-mistranslated-nested':
+                  deep4 = next((f for f in data.get('functions', []) if f.get('function', '').endswith('::deep4')), {})
+                  fallback = next((f for f in data.get('functions', []) if f.get('function', '').endswith('::fallback')), {})
+                  row.update(deep4_status=deep4.get('status'), deep4_seconds=deep4.get('seconds'),
+                             deep4_reason=deep4.get('reason'), fallback_seconds=fallback.get('seconds'),
+                             fallback_reason=fallback.get('reason'))
+              else:
+                  view = next((g for g in data.get('guarantees', []) if g.get('target') == 'view' and g.get('guarantee') == 'denies'), {})
+                  row.update(view_strength=' || '.join(view.get('strength') or []),
+                             mutation_notes=' || '.join(data.get('notes') or []))
+              rows.append(row)
+          fields = ['repeat','scenario','passed','deep4_status','deep4_seconds','deep4_reason','fallback_seconds','fallback_reason',
+                    'view_strength','mutation_notes','bridge','contract','vacuity','proofs','mutation','total']
           with (root / 'results.tsv').open('w', newline='') as stream:
-              writer = csv.DictWriter(stream, fields, delimiter='\t')
+              writer = csv.DictWriter(stream, fields, delimiter='\t', extrasaction='ignore')
               writer.writeheader()
               writer.writerows(rows)
           print((root / 'results.tsv').read_text())
           print('harness exits:')
           print((root / 'harness-exit.txt').read_text())
-          logs = sorted(root.glob('scenarios-*.log'))
-          for log in logs:
-              hits = [line for line in log.read_text(errors='replace').splitlines() if 'ts-opt-bridge-mistranslated-nested' in line]
+          for log in sorted(root.glob('scenarios-*.log')):
+              hits = [line for line in log.read_text(errors='replace').splitlines()
+                      if 'ts-opt-bridge-mistranslated-nested' in line or 'ts-weak-guarantees' in line]
               print(log.name, *hits, sep='\n  ')
           PY
       - name: Upload contention evidence
