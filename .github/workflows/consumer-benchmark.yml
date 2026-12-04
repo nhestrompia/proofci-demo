@@ -1,7 +1,7 @@
 name: ProofCI production cold Action benchmark
 on:
   push:
-    branches: [bench/production-cold-action-20261204]
+    branches: [bench/production-cold-action-defect-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -72,8 +72,8 @@ jobs:
       fail-fast: false
       matrix:
         treatment: [baseline, candidate]
-        case: [ledger-comment, uniswap-comment]
-        sample: [1, 2, 3, 4, 5]
+        case: [uniswap-defect]
+        sample: [1, 2, 3]
     steps:
       - name: Record runner context and cold Docker state
         run: |
@@ -83,8 +83,8 @@ jobs:
             echo "case=${{ matrix.case }}"
             echo "treatment=${{ matrix.treatment }}"
             echo "sample=${{ matrix.sample }}"
-            echo "expected=pass"
-            echo "control=clean"
+            echo "expected=blocked"
+            echo "control=defect"
             echo "run_id=${{ github.run_id }}"
             echo "run_attempt=${{ github.run_attempt }}"
             echo "job=${{ github.job }}"
@@ -166,14 +166,14 @@ jobs:
           docker image ls --digests > action-timing-evidence/cold/docker-images-after.txt 2>&1 || true
           df -h > action-timing-evidence/df-after.txt
 
-      - name: Require the expected clean verdict
+      - name: Require the expected defect verdict
         if: always()
         run: |
           set -euo pipefail
           outcome=$(cat action-timing-evidence/cold/step-outcome)
           passed=$(cat action-timing-evidence/cold/passed)
-          test "$outcome" = success
-          test "$passed" = true
+          test "$outcome" = failure
+          test "$passed" = false
 
       - name: Upload production cold evidence
         if: always()
