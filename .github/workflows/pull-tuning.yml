@@ -1,0 +1,70 @@
+name: docker pull tuning diagnostics
+on:
+  push:
+    branches: [bench/docker-pull-tuning-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.treatment }} ${{ matrix.image }} r${{ matrix.repetition }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [rust, typescript]
+        treatment: [default, parallel8, parallel16]
+        repetition: [1, 2]
+    env:
+      RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881
+      TS_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:53211594aed3d94793010beddf3864e5bfc56b5b6038280534d4d8eedabb2515
+    steps:
+      - name: Measure Docker pull treatment
+        run: |
+          set -euxo pipefail
+          image="$TS_IMAGE"
+          if [ "${{ matrix.image }}" = rust ]; then image="$RUST_IMAGE"; fi
+          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
+            echo "::error::runner is not cold"
+            exit 1
+          fi
+          echo "runner=${{ runner.name }} arch=${{ runner.arch }} treatment=${{ matrix.treatment }} image=${{ matrix.image }} rep=${{ matrix.repetition }}"
+          configure_start=$(date +%s%3N)
+          if [ "${{ matrix.treatment }}" != default ]; then
+            downloads=8
+            if [ "${{ matrix.treatment }}" = parallel16 ]; then downloads=16; fi
+            sudo mkdir -p /etc/docker
+            if sudo test -f /etc/docker/daemon.json; then sudo cp /etc/docker/daemon.json /tmp/daemon-before.json; else echo '{}' | sudo tee /tmp/daemon-before.json >/dev/null; fi
+            python3 - <<PY | sudo tee /etc/docker/daemon.json >/dev/null
+          import json
+          try:
+            config=json.load(open('/tmp/daemon-before.json'))
+          except Exception:
+            config={}
+          config['max-concurrent-downloads']=$downloads
+          print(json.dumps(config, sort_keys=True))
+          PY
+            sudo systemctl restart docker
+            for i in 1 2 3 4 5 6 7 8 9 10; do docker info >/dev/null 2>&1 && break; sleep 0.5; done
+          fi
+          configure_end=$(date +%s%3N)
+          echo "daemon_configure_ms=$((configure_end-configure_start))"
+          docker info 2>/dev/null | sed -n '/Storage Driver/,+3p'
+          pull_start=$(date +%s%3N)
+          docker pull -q "$image" >/tmp/pull.out
+          pull_end=$(date +%s%3N)
+          echo "pull_ms=$((pull_end-pull_start))"
+          cli_start=$(date +%s%3N)
+          docker run --rm "$image" --help >/dev/null
+          cli_end=$(date +%s%3N)
+          echo "first_cli_ms=$((cli_end-cli_start))"
+          true_start=$(date +%s%3N)
+          docker run --rm --entrypoint /bin/sh "$image" -c true
+          true_end=$(date +%s%3N)
+          echo "second_container_true_ms=$((true_end-true_start))"
+          cli2_start=$(date +%s%3N)
+          docker run --rm "$image" --help >/dev/null
+          cli2_end=$(date +%s%3N)
+          echo "second_cli_ms=$((cli2_end-cli2_start))"
+          docker image ls --digests | grep proofci-toolchain || true
