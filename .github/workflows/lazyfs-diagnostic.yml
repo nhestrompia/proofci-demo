@@ -24,6 +24,11 @@ on:
         required: true
         default: "536870912"
         type: string
+      background_workers:
+        description: Whole-pack background prefetch workers
+        required: true
+        default: "0"
+        type: string
 permissions:
   contents: read
   packages: read
@@ -61,6 +66,7 @@ jobs:
             echo "lazy_workers=${{ inputs.workers || '16' }}"
             echo "lazy_block_bytes=${{ inputs.block_bytes || '4194304' }}"
             echo "lazy_memory_cache_bytes=${{ inputs.memory_cache_bytes || '536870912' }}"
+            echo "lazy_background_workers=${{ inputs.background_workers || '0' }}"
             echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
           } > action-timing-evidence/context.env
 
@@ -109,6 +115,7 @@ jobs:
           LAZY_WORKERS: ${{ inputs.workers || '16' }}
           LAZY_BLOCK_BYTES: ${{ inputs.block_bytes || '4194304' }}
           LAZY_MEMORY_CACHE_BYTES: ${{ inputs.memory_cache_bytes || '536870912' }}
+          LAZY_BACKGROUND_WORKERS: ${{ inputs.background_workers || '0' }}
           PROOFCI_FETCH_CONTAINER_TIMEOUT: "300"
           PROOFCI_CHECK_CONTAINER_TIMEOUT: "1120"
         run: |

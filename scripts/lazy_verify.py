@@ -371,14 +371,18 @@ def main():
         cache.mkdir()
         stats = work / "lazyfs-stats.json"
         mount_log = open(work / "mount.log", "wb")
-        mount = subprocess.Popen([
+        command = [
             "sudo", "-n", str(lazyfs), "mount", "-repo", REGISTRY_REPO,
             "-manifest-file", str(manifest), "-mountpoint", str(mountpoint),
             "-cache", str(cache), "-stats", str(stats),
             "-workers", os.environ.get("LAZY_WORKERS", "16"),
             "-block", os.environ.get("LAZY_BLOCK_BYTES", str(4 << 20)),
             "-memory-cache", os.environ.get("LAZY_MEMORY_CACHE_BYTES", str(512 << 20)),
-        ], stdout=mount_log, stderr=subprocess.STDOUT)
+        ]
+        background = timeout_env("LAZY_BACKGROUND_WORKERS", 0)
+        if background:
+            command += ["-background-workers", str(background)]
+        mount = subprocess.Popen(command, stdout=mount_log, stderr=subprocess.STDOUT)
         heartbeat = threading.Thread(target=diagnostics.heartbeat, args=(cache, mount, heartbeat_stop), daemon=True)
         heartbeat.start()
         ready = cache / ".mounted"
