@@ -1,13 +1,8 @@
 name: ProofCI lazyfs bounded diagnostic
 on:
   workflow_dispatch:
-    inputs:
-      case:
-        description: Benchmark case
-        required: true
-        default: uniswap
-        type: choice
-        options: [ledger, uniswap]
+  push:
+    branches: [bench/lazyfs-diagnostic-20261205]
 permissions:
   contents: read
   packages: read
@@ -19,7 +14,7 @@ env:
   LAZY_BUILDER_COMMIT: 89bdb382c7d57826553022ff4769d8c4d246139f
 jobs:
   diagnose:
-    name: bounded lazyfs ${{ inputs.case }} diagnostic
+    name: bounded lazyfs uniswap diagnostic
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -33,7 +28,7 @@ jobs:
             exit 1
           fi
           {
-            echo "case=${{ inputs.case }}"
+            echo "case=uniswap"
             echo "treatment=lazy-diagnostic"
             echo "run_id=${{ github.run_id }}"
             echo "run_attempt=${{ github.run_attempt }}"
@@ -136,6 +131,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: lazyfs-bounded-diagnostic-${{ inputs.case }}-r${{ github.run_attempt }}
+          name: lazyfs-bounded-diagnostic-uniswap-r${{ github.run_attempt }}
           path: action-timing-evidence/
           if-no-files-found: error
