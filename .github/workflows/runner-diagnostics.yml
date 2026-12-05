@@ -7,6 +7,35 @@ permissions:
   contents: read
 jobs:
 
+  ctr-pull:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Enable parallel containerd transfer service
+        run: |
+          set -euxo pipefail
+          sudo mkdir -p /etc/containerd
+          cat <<'EOF2' | sudo tee /etc/containerd/config.toml
+          version = 3
+          [plugins.'io.containerd.transfer.v1.local']
+            max_concurrent_downloads = 8
+            concurrent_layer_fetch_buffer = 16777216
+            max_concurrent_unpacks = 4
+          EOF2
+          sudo systemctl restart containerd
+          sleep 2
+          sudo systemctl restart docker || true
+      - name: Measure direct ctr pull
+        run: |
+          set -euxo pipefail
+          /usr/bin/time -f 'ctr_pull_seconds=%e' sudo ctr -n moby images pull ghcr.io/nhestrompia/proofci-toolchain@sha256:53211594aed3d94793010beddf3864e5bfc56b5b6038280534d4d8eedabb2515 >/tmp/ctr.out 2>/tmp/ctr.time || true
+          cat /tmp/ctr.time
+          cat /tmp/ctr.out | tail -30
+          sudo ctr -n moby images ls | grep proofci || true
+          sudo journalctl -u containerd --since '5 minutes ago' --no-pager | grep -E 'layer unpacked|image unpacked|unpack' | tail -80 || true
+      - name: Inspect ctr pull flags
+        run: ctr images pull --help 2>&1 | sed -n '1,140p'
+
   parallel-pull:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
