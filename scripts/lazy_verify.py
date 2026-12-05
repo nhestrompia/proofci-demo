@@ -5,6 +5,7 @@ This is measurement-only prototype code. Corrupt or missing filesystem content
 fails closed: there is no fixture-derived allowlist and no production fallback.
 """
 
+import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -166,35 +167,45 @@ def bootstrap(work, artifact_digest, builder_commit, source_commit):
     root_desc = by_title["root.json"]
     fetch(f"https://ghcr.io/v2/{REGISTRY_REPO}/blobs/{root_desc['digest']}", root_path,
           root_desc["digest"].removeprefix("sha256:"), timeout=min(90, deadline.remaining()))
-    env = os.environ.copy()
-    run([
-        "gh", "attestation", "verify", str(root_path), "--repo", "nhestrompia/proofci",
-        "--signer-workflow", "nhestrompia/proofci/.github/workflows/lazyfs-artifact.yml",
-        "--source-ref", "refs/heads/t3/trace-cold-consumer-ci",
-        "--source-digest", builder_commit,
-    ], env=env, stdout=subprocess.DEVNULL, timeout=min(120, deadline.remaining()))
     root = json.loads(root_path.read_text())
     if root.get("schema") != "proofci-lazyfs-root-v1":
         raise RuntimeError("unexpected lazyfs root schema")
-
-    # Match the production action's signed-provenance check for the source image.
-    run([
-        "gh", "attestation", "verify", f"oci://{root['source_image']}", "--repo", "nhestrompia/proofci",
-        "--signer-workflow", "nhestrompia/proofci/.github/workflows/ci.yml",
-        "--source-ref", "refs/heads/main", "--source-digest", source_commit,
-    ], stdout=subprocess.DEVNULL, timeout=min(120, deadline.remaining()))
-
     manifest_path = work / "manifest.json.zst"
     man_desc = by_title["manifest.json.zst"]
-    fetch(f"https://ghcr.io/v2/{REGISTRY_REPO}/blobs/{man_desc['digest']}", manifest_path,
-          man_desc["digest"].removeprefix("sha256:"), timeout=min(90, deadline.remaining()))
-    if sha256_file(manifest_path) != root["manifest_zstd_sha256"]:
-        raise RuntimeError("attested root and filesystem manifest digest differ")
-
     lazyfs = work / "lazyfs"
     bin_desc = by_title["lazyfs"]
-    fetch(f"https://ghcr.io/v2/{REGISTRY_REPO}/blobs/{bin_desc['digest']}", lazyfs,
-          bin_desc["digest"].removeprefix("sha256:"), timeout=min(90, deadline.remaining()))
+
+    def verify_root():
+        run([
+            "gh", "attestation", "verify", str(root_path), "--repo", "nhestrompia/proofci",
+            "--signer-workflow", "nhestrompia/proofci/.github/workflows/lazyfs-artifact.yml",
+            "--source-ref", "refs/heads/t3/trace-cold-consumer-ci",
+            "--source-digest", builder_commit,
+        ], stdout=subprocess.DEVNULL, timeout=min(120, deadline.remaining()))
+
+    def verify_source():
+        # Match the production action's signed-provenance check for the source image.
+        run([
+            "gh", "attestation", "verify", f"oci://{root['source_image']}", "--repo", "nhestrompia/proofci",
+            "--signer-workflow", "nhestrompia/proofci/.github/workflows/ci.yml",
+            "--source-ref", "refs/heads/main", "--source-digest", source_commit,
+        ], stdout=subprocess.DEVNULL, timeout=min(120, deadline.remaining()))
+
+    def fetch_manifest():
+        fetch(f"https://ghcr.io/v2/{REGISTRY_REPO}/blobs/{man_desc['digest']}", manifest_path,
+              man_desc["digest"].removeprefix("sha256:"), timeout=min(90, deadline.remaining()))
+
+    def fetch_lazyfs():
+        fetch(f"https://ghcr.io/v2/{REGISTRY_REPO}/blobs/{bin_desc['digest']}", lazyfs,
+              bin_desc["digest"].removeprefix("sha256:"), timeout=min(90, deadline.remaining()))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(fn) for fn in (verify_root, verify_source, fetch_manifest, fetch_lazyfs)]
+        for future in futures:
+            future.result()
+
+    if sha256_file(manifest_path) != root["manifest_zstd_sha256"]:
+        raise RuntimeError("attested root and filesystem manifest digest differ")
     if sha256_file(lazyfs) != root["lazyfs_sha256"]:
         raise RuntimeError("attested root and lazyfs binary digest differ")
     lazyfs.chmod(0o755)

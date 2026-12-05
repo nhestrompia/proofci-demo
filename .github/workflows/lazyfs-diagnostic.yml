@@ -18,7 +18,7 @@ on:
         required: true
         default: "4194304"
         type: choice
-        options: ["1048576", "2097152", "4194304", "8388608"]
+        options: ["262144", "524288", "1048576", "2097152", "4194304", "8388608"]
       memory_cache_bytes:
         description: Lazyfs in-memory cache size in bytes
         required: true
@@ -31,8 +31,8 @@ permissions:
 env:
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   V031_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
-  LAZY_ARTIFACT_DIGEST: sha256:d6710f98cb5507b4bfa56724d2dacab67882228849ee5e9cd2006b403399fac3
-  LAZY_BUILDER_COMMIT: 87fc04a55b3907f2466b3ad0c5b0766594fa25dd
+  LAZY_ARTIFACT_DIGEST: sha256:4a96046ba57247b52e050cc153e5ff5e3d59db119031540e6a6196ab2a9119d2
+  LAZY_BUILDER_COMMIT: 6c9dcfc2a965a3629dcd9b24a534355cf0ff9326
 jobs:
   diagnose:
     name: bounded lazyfs ${{ inputs.case || 'ledger' }} diagnostic
@@ -58,6 +58,9 @@ jobs:
             echo "runner_arch=${{ runner.arch }}"
             echo "runner_environment=${{ runner.environment }}"
             echo "sha=${{ github.sha }}"
+            echo "lazy_workers=${{ inputs.workers || '16' }}"
+            echo "lazy_block_bytes=${{ inputs.block_bytes || '4194304' }}"
+            echo "lazy_memory_cache_bytes=${{ inputs.memory_cache_bytes || '536870912' }}"
             echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
           } > action-timing-evidence/context.env
 
