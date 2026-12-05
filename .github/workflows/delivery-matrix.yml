@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [docker-overlay2, docker-containerd, ctr-default, ctr-parallel]
+        mode: [docker-overlay2, docker-containerd, ctr-default, ctr-parallel, ctr-staged]
         repetition: [1, 2]
     steps:
       - name: Configure measurement mode
@@ -23,9 +23,9 @@ jobs:
           MODE: ${{ matrix.mode }}
         run: |
           set -euxo pipefail
-          if [ "$MODE" = ctr-parallel ] || [ "$MODE" = docker-containerd ]; then
+          if [ "$MODE" = ctr-parallel ] || [ "$MODE" = ctr-staged ] || [ "$MODE" = docker-containerd ]; then
             sudo mkdir -p /etc/containerd
-            if [ "$MODE" = ctr-parallel ]; then
+            if [ "$MODE" = ctr-parallel ] || [ "$MODE" = ctr-staged ]; then
               printf '%s\n' 'version = 3' "[plugins.'io.containerd.transfer.v1.local']" '  max_concurrent_downloads = 8' '  concurrent_layer_fetch_buffer = 16777216' '  max_concurrent_unpacks = 4' | sudo tee /etc/containerd/config.toml
             fi
           fi
@@ -51,6 +51,11 @@ jobs:
               /usr/bin/time -f 'pull_seconds=%e' docker pull -q "$RUST_IMAGE" >/tmp/pull.out 2>/tmp/pull.time
               ;;
             ctr-default|ctr-parallel)
+              /usr/bin/time -f 'pull_seconds=%e' sudo ctr -n moby images pull "$RUST_IMAGE" >/tmp/pull.out 2>/tmp/pull.time
+              ;;
+            ctr-staged)
+              /usr/bin/time -f 'prefetch_seconds=%e' sudo ctr -n moby content fetch "$RUST_IMAGE" >/tmp/fetch.out 2>/tmp/fetch.time
+              cat /tmp/fetch.time
               /usr/bin/time -f 'pull_seconds=%e' sudo ctr -n moby images pull "$RUST_IMAGE" >/tmp/pull.out 2>/tmp/pull.time
               ;;
           esac
