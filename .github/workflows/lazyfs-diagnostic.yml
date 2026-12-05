@@ -8,8 +8,22 @@ on:
         default: ledger
         type: choice
         options: [ledger, uniswap]
-  push:
-    branches: [bench/lazyfs-diagnostic-20261205]
+      workers:
+        description: Lazyfs fetch workers
+        required: true
+        default: "16"
+        type: string
+      block_bytes:
+        description: Lazyfs prefetch block size in bytes
+        required: true
+        default: "4194304"
+        type: choice
+        options: ["1048576", "2097152", "4194304", "8388608"]
+      memory_cache_bytes:
+        description: Lazyfs in-memory cache size in bytes
+        required: true
+        default: "536870912"
+        type: string
 permissions:
   contents: read
   packages: read
@@ -89,6 +103,9 @@ jobs:
           LAZY_BOOTSTRAP_TIMEOUT: "300"
           LAZY_MOUNT_READY_TIMEOUT: "20"
           LAZY_HEARTBEAT_SECONDS: "10"
+          LAZY_WORKERS: ${{ inputs.workers || '16' }}
+          LAZY_BLOCK_BYTES: ${{ inputs.block_bytes || '4194304' }}
+          LAZY_MEMORY_CACHE_BYTES: ${{ inputs.memory_cache_bytes || '536870912' }}
           PROOFCI_FETCH_CONTAINER_TIMEOUT: "300"
           PROOFCI_CHECK_CONTAINER_TIMEOUT: "1120"
         run: |
