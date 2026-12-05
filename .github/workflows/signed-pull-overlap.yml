@@ -1,0 +1,60 @@
+name: signed pull overlap diagnostics
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - bench/signed-pull-overlap-20261205
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [serial, overlap]
+        repetition: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Measure signed verification and pull ordering
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=ghcr.io/nhestrompia/proofci-toolchain
+          commit=20a508963653ecd9027119b6bd82e2e2fff553ae
+          digest=$(docker buildx imagetools inspect "$repo:$commit" --format '{{json .Manifest}}' 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          ref="$repo@$digest"
+          docker image rm "$ref" >/dev/null 2>&1 || true
+          ms() { python3 - <<'PY'
+          import time
+          print(int(time.monotonic() * 1000))
+          PY
+          }
+          total_start=$(ms)
+          pull_log=$(mktemp)
+          if [ "${{ matrix.mode }}" = serial ]; then
+            verify_start=$(ms)
+            gh attestation verify "oci://$ref" --repo nhestrompia/proofci --signer-workflow nhestrompia/proofci/.github/workflows/ci.yml --source-ref refs/heads/main --source-digest "$commit" >/dev/null
+            verify_end=$(ms)
+            pull_start=$(ms)
+            docker pull -q "$ref" >"$pull_log"
+            pull_end=$(ms)
+          else
+            docker pull -q "$ref" >"$pull_log" 2>&1 &
+            pull_pid=$!
+            verify_start=$(ms)
+            if ! gh attestation verify "oci://$ref" --repo nhestrompia/proofci --signer-workflow nhestrompia/proofci/.github/workflows/ci.yml --source-ref refs/heads/main --source-digest "$commit" >/dev/null; then
+              kill "$pull_pid" 2>/dev/null || true
+              wait "$pull_pid" 2>/dev/null || true
+              exit 1
+            fi
+            verify_end=$(ms)
+            pull_start=$verify_start
+            wait "$pull_pid"
+            pull_end=$(ms)
+          fi
+          total_end=$(ms)
+          echo "mode=${{ matrix.mode }} repetition=${{ matrix.repetition }} verify_ms=$((verify_end-verify_start)) pull_ms=$((pull_end-pull_start)) total_ms=$((total_end-total_start))"
