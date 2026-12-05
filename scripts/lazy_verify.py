@@ -24,7 +24,8 @@ OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 
 
 def run(command, **kwargs):
-    print("+", " ".join(str(x) for x in command), flush=True)
+    shown = [str(x).replace("Bearer " + TOKEN, "Bearer REDACTED") if "TOKEN" in globals() else str(x) for x in command]
+    print("+", " ".join(shown), flush=True)
     return subprocess.run(command, check=True, **kwargs)
 
 
