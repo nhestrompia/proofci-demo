@@ -1,0 +1,141 @@
+name: ProofCI lazyfs bounded diagnostic
+on:
+  workflow_dispatch:
+    inputs:
+      case:
+        description: Benchmark case
+        required: true
+        default: uniswap
+        type: choice
+        options: [ledger, uniswap]
+permissions:
+  contents: read
+  packages: read
+  pull-requests: read
+env:
+  FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+  V031_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
+  LAZY_ARTIFACT_DIGEST: sha256:4bf009185ac4f857c5da90ab18c4cd48c39cb421c27929f920f1b4aa9b0a18f3
+  LAZY_BUILDER_COMMIT: 89bdb382c7d57826553022ff4769d8c4d246139f
+jobs:
+  diagnose:
+    name: bounded lazyfs ${{ inputs.case }} diagnostic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Require a cold ProofCI image store
+        run: |
+          set -euo pipefail
+          mkdir -p action-timing-evidence
+          docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
+          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
+            echo "::error::This runner is not cold for ProofCI."
+            exit 1
+          fi
+          {
+            echo "case=${{ inputs.case }}"
+            echo "treatment=lazy-diagnostic"
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "runner_name=${{ runner.name }}"
+            echo "runner_os=${{ runner.os }}"
+            echo "runner_arch=${{ runner.arch }}"
+            echo "runner_environment=${{ runner.environment }}"
+            echo "sha=${{ github.sha }}"
+            echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+          } > action-timing-evidence/context.env
+
+      - name: Check out the lazy prototype harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          persist-credentials: false
+
+      - name: Start lazy prototype wall clock
+        run: date +%s%N > action-timing-evidence/lazy-start-ns
+
+      - name: Check out the protected base for lazy prototype
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.FIXTURE_BASE }}
+          path: .proofci/base
+          persist-credentials: false
+
+      - name: Check out the candidate for lazy prototype
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .proofci/head
+          persist-credentials: false
+
+      - name: Allow nested sandboxes on this disposable runner
+        run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: bounded cold authenticated lazyfs diagnostic
+        id: cold-lazy
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAZY_ARTIFACT_DIGEST: ${{ env.LAZY_ARTIFACT_DIGEST }}
+          LAZY_BUILDER_COMMIT: ${{ env.LAZY_BUILDER_COMMIT }}
+          PROOFCI_SOURCE_COMMIT: ${{ env.V031_SHA }}
+          PROOFCI_PATH: ${{ inputs.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          BASE_SHA: ${{ env.FIXTURE_BASE }}
+          HEAD_SHA: ${{ github.sha }}
+          LAZY_VERIFIER_TIMEOUT: "1200"
+          LAZY_BOOTSTRAP_TIMEOUT: "300"
+          LAZY_MOUNT_READY_TIMEOUT: "20"
+          LAZY_HEARTBEAT_SECONDS: "10"
+          PROOFCI_FETCH_CONTAINER_TIMEOUT: "300"
+          PROOFCI_CHECK_CONTAINER_TIMEOUT: "1120"
+        run: |
+          cp -r harness/scripts .
+          python3 -u scripts/lazy_verify.py
+
+      - name: Preserve diagnostic evidence
+        if: always()
+        env:
+          LAZY_REPORT: ${{ steps['cold-lazy'].outputs.report }}
+          LAZY_PASSED: ${{ steps['cold-lazy'].outputs.passed }}
+          LAZY_OUTCOME: ${{ steps['cold-lazy'].outcome }}
+        run: |
+          set -euo pipefail
+          echo "$LAZY_REPORT" > action-timing-evidence/report-path
+          echo "$LAZY_PASSED" > action-timing-evidence/passed
+          echo "$LAZY_OUTCOME" > action-timing-evidence/step-outcome
+          echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/ended.env
+          if [ -n "$LAZY_REPORT" ] && [ -f "$LAZY_REPORT" ]; then
+            cp "$LAZY_REPORT" action-timing-evidence/report.json
+            summary="${LAZY_REPORT%/report.json}/summary.md"
+            [ ! -f "$summary" ] || cp "$summary" action-timing-evidence/summary.md
+          fi
+          if [ -f action-timing-evidence/lazy-start-ns ]; then
+            end=$(date +%s%N)
+            python3 -c 'import sys; print(round((int(sys.argv[2])-int(sys.argv[1]))/1e9,3))' \
+              "$(cat action-timing-evidence/lazy-start-ns)" "$end" > action-timing-evidence/lazy-visible-wall-seconds
+          fi
+          if [ -d lazyfs-work ]; then
+            cp lazyfs-work/timings.json action-timing-evidence/lazy-timings.json 2>/dev/null || true
+            cp lazyfs-work/diagnostics.jsonl action-timing-evidence/lazyfs-diagnostics.jsonl 2>/dev/null || true
+            cp lazyfs-work/progress.json action-timing-evidence/lazyfs-progress.json 2>/dev/null || true
+            cp lazyfs-work/lazyfs-stats.json action-timing-evidence/lazyfs-stats.json 2>/dev/null || true
+            cp lazyfs-work/mount.log action-timing-evidence/lazyfs-mount.log 2>/dev/null || true
+          fi
+          docker image ls --digests > action-timing-evidence/docker-images-after.txt 2>&1 || true
+          docker ps -a --no-trunc > action-timing-evidence/docker-containers-after.txt 2>&1 || true
+          df -h > action-timing-evidence/df-after.txt
+
+      - name: Require bounded diagnostic evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          test -s action-timing-evidence/lazyfs-diagnostics.jsonl
+          test -s action-timing-evidence/lazy-timings.json
+
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lazyfs-bounded-diagnostic-${{ inputs.case }}-r${{ github.run_attempt }}
+          path: action-timing-evidence/
+          if-no-files-found: error

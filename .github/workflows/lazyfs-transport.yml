@@ -104,7 +104,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           cp -r harness/scripts .
-          python3 scripts/lazy_verify.py
+          python3 -u scripts/lazy_verify.py
 
       - name: Preserve evidence
         if: always()
@@ -138,6 +138,8 @@ jobs:
           fi
           if [ -d lazyfs-work ]; then
             cp lazyfs-work/timings.json action-timing-evidence/lazy-timings.json 2>/dev/null || true
+            cp lazyfs-work/diagnostics.jsonl action-timing-evidence/lazyfs-diagnostics.jsonl 2>/dev/null || true
+            cp lazyfs-work/progress.json action-timing-evidence/lazyfs-progress.json 2>/dev/null || true
             cp lazyfs-work/lazyfs-stats.json action-timing-evidence/lazyfs-stats.json 2>/dev/null || true
             cp lazyfs-work/mount.log action-timing-evidence/lazyfs-mount.log 2>/dev/null || true
           fi

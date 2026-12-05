@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -77,6 +78,51 @@ def host_user():
     return f"{os.getuid()}:{os.getgid()}"
 
 
+def phase_log(phase, event, started=None, **fields):
+    data = {"phase": phase, "event": event, **fields}
+    if started is not None:
+        data["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    print("[proofci-phase] " + json.dumps(data, sort_keys=True), flush=True)
+
+
+def container_timeout(name, default):
+    try:
+        return max(1, int(os.environ.get(name, default)))
+    except ValueError:
+        return default
+
+
+def cleanup_container(name):
+    try:
+        subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def run_container(command, phase, timeout):
+    """Run one bounded container and remove it even when its client is killed."""
+    name = f"proofci-lazy-{phase}-{os.getpid()}"
+    bounded = list(command)
+    if "--rm" in bounded:
+        bounded.remove("--rm")
+    run_index = bounded.index("run")
+    bounded[run_index + 1:run_index + 1] = ["--name", name]
+    started = time.monotonic()
+    phase_log(phase, "container_started", timeout_seconds=timeout)
+    try:
+        try:
+            status = subprocess.run(bounded, timeout=timeout).returncode
+            outcome = "completed"
+        except subprocess.TimeoutExpired:
+            status = 124
+            outcome = "container_timeout"
+    finally:
+        cleanup_container(name)
+    phase_log(phase, "container_finished", started, status=status, outcome=outcome)
+    return status
+
+
 def fresh_output_dir(policy):
     """An empty report directory owned by this invocation of the check."""
     root = WORK / "out"
@@ -106,7 +152,7 @@ def fetch(base, head, policy, vendor):
         *lazy_root_opts(), "-v", f"{base}:/base:ro", "-v", f"{head}:/head:ro", "-v", f"{vendor}:/vendor",
         os.environ["IMAGE"], "fetch", "--base", "/base", "--head", "/head", "--policy", policy, "--out", "/vendor",
     ]
-    status = subprocess.run(command).returncode
+    status = run_container(command, "dependency-fetch", container_timeout("PROOFCI_FETCH_CONTAINER_TIMEOUT", 300))
     if status != 0:
         reason = ("the dependencies pinned by the lockfile (Cargo.lock, package-lock.json, pnpm-lock.yaml or "
                   "yarn.lock) could not be downloaded"
@@ -161,7 +207,7 @@ def run_image(base, head, policy, out):
         os.environ["IMAGE"], "check", "--base", "/base", "--head", "/head", "--vendor", "/vendor",
         "--policy", policy, "--report", "/out/report.json", "--summary", "/out/summary.md",
     ]
-    status = subprocess.run(command).returncode
+    status = run_container(command, "verifier-check", container_timeout("PROOFCI_CHECK_CONTAINER_TIMEOUT", 1120))
     report = out / "report.json"
     return status, (json.loads(report.read_text()) if report.exists() else None)
 
