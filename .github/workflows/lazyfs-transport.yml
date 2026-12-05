@@ -11,8 +11,8 @@ env:
   CONTROL_NAME: negative
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   V031_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
-  LAZY_ARTIFACT_DIGEST: sha256:4bf009185ac4f857c5da90ab18c4cd48c39cb421c27929f920f1b4aa9b0a18f3
-  LAZY_BUILDER_COMMIT: 89bdb382c7d57826553022ff4769d8c4d246139f
+  LAZY_ARTIFACT_DIGEST: sha256:d6710f98cb5507b4bfa56724d2dacab67882228849ee5e9cd2006b403399fac3
+  LAZY_BUILDER_COMMIT: 87fc04a55b3907f2466b3ad0c5b0766594fa25dd
 jobs:
   measure:
     name: ${{ matrix.treatment }} ${{ matrix.case }} s${{ matrix.sample }}
@@ -102,9 +102,15 @@ jobs:
           PROOFCI_PATH: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           BASE_SHA: ${{ env.FIXTURE_BASE }}
           HEAD_SHA: ${{ github.sha }}
+          LAZY_VERIFIER_TIMEOUT: "1200"
+          LAZY_BOOTSTRAP_TIMEOUT: "300"
+          LAZY_MOUNT_READY_TIMEOUT: "20"
+          LAZY_HEARTBEAT_SECONDS: "10"
+          PROOFCI_FETCH_CONTAINER_TIMEOUT: "300"
+          PROOFCI_CHECK_CONTAINER_TIMEOUT: "1120"
         run: |
           cp -r harness/scripts .
-          python3 scripts/lazy_verify.py
+          python3 -u scripts/lazy_verify.py
 
       - name: Preserve evidence
         if: always()
@@ -138,10 +144,13 @@ jobs:
           fi
           if [ -d lazyfs-work ]; then
             cp lazyfs-work/timings.json action-timing-evidence/lazy-timings.json 2>/dev/null || true
+            cp lazyfs-work/diagnostics.jsonl action-timing-evidence/lazyfs-diagnostics.jsonl 2>/dev/null || true
+            cp lazyfs-work/progress.json action-timing-evidence/lazyfs-progress.json 2>/dev/null || true
             cp lazyfs-work/lazyfs-stats.json action-timing-evidence/lazyfs-stats.json 2>/dev/null || true
             cp lazyfs-work/mount.log action-timing-evidence/lazyfs-mount.log 2>/dev/null || true
           fi
           docker image ls --digests > action-timing-evidence/docker-images-after.txt 2>&1 || true
+          docker ps -a --no-trunc > action-timing-evidence/docker-containers-after.txt 2>&1 || true
           df -h > action-timing-evidence/df-after.txt
 
       - name: Require the expected verdict
