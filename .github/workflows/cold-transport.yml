@@ -1,0 +1,125 @@
+name: ProofCI cold consumer transport comparison
+on:
+  push:
+    branches: [bench/cold-transport-positive-20261205, bench/cold-transport-negative-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+  pull-requests: read
+env:
+  FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+  V031_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
+  CANDIDATE_SHA: 4290a330eee491d7fa492fe0751c79556bf1ec97
+  RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881
+  TS_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:53211594aed3d94793010beddf3864e5bfc56b5b6038280534d4d8eedabb2515
+jobs:
+  measure:
+    name: ${{ matrix.treatment }} ${{ matrix.case }} s${{ matrix.sample }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        treatment: [v031, candidate]
+        case: [ledger, uniswap]
+        sample: [1, 2]
+    steps:
+      - name: Require a cold ProofCI image store
+        run: |
+          set -euo pipefail
+          mkdir -p action-timing-evidence
+          docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
+          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
+            echo "::error::This runner is not cold for ProofCI."
+            exit 1
+          fi
+          {
+            echo "case=${{ matrix.case }}"
+            echo "treatment=${{ matrix.treatment }}"
+            echo "sample=${{ matrix.sample }}"
+            echo "control=${CONTROL_NAME:-clean}"
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "runner_name=${{ runner.name }}"
+            echo "runner_os=${{ runner.os }}"
+            echo "runner_arch=${{ runner.arch }}"
+            echo "runner_environment=${{ runner.environment }}"
+            echo "sha=${{ github.sha }}"
+            echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+          } > action-timing-evidence/context.env
+
+      - name: cold v0.3.1 signed production check
+        id: cold-v031
+        if: matrix.treatment == 'v031'
+        continue-on-error: true
+        uses: nhestrompia/proofci@20a508963653ecd9027119b6bd82e2e2fff553ae
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          artifact-name: proofci-report-cold-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+
+      - name: cold candidate branch check
+        id: cold-candidate
+        if: matrix.treatment == 'candidate'
+        continue-on-error: true
+        uses: nhestrompia/proofci@4290a330eee491d7fa492fe0751c79556bf1ec97
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          image: ${{ matrix.case == 'ledger' && env.RUST_IMAGE || env.TS_IMAGE }}
+          artifact-name: proofci-report-cold-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+
+      - name: Preserve evidence
+        if: always()
+        env:
+          V031_REPORT: ${{ steps['cold-v031'].outputs.report }}
+          CANDIDATE_REPORT: ${{ steps['cold-candidate'].outputs.report }}
+          V031_PASSED: ${{ steps['cold-v031'].outputs.passed }}
+          CANDIDATE_PASSED: ${{ steps['cold-candidate'].outputs.passed }}
+          V031_OUTCOME: ${{ steps['cold-v031'].outcome }}
+          CANDIDATE_OUTCOME: ${{ steps['cold-candidate'].outcome }}
+          TREATMENT: ${{ matrix.treatment }}
+        run: |
+          set -euo pipefail
+          if [ "$TREATMENT" = v031 ]; then
+            REPORT="$V031_REPORT"; PASSED="$V031_PASSED"; OUTCOME="$V031_OUTCOME"
+          else
+            REPORT="$CANDIDATE_REPORT"; PASSED="$CANDIDATE_PASSED"; OUTCOME="$CANDIDATE_OUTCOME"
+          fi
+          echo "$REPORT" > action-timing-evidence/report-path
+          echo "$PASSED" > action-timing-evidence/passed
+          echo "$OUTCOME" > action-timing-evidence/step-outcome
+          echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/ended.env
+          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
+            cp "$REPORT" action-timing-evidence/report.json
+            summary="${REPORT%/report.json}/summary.md"
+            [ ! -f "$summary" ] || cp "$summary" action-timing-evidence/summary.md
+          fi
+          docker image ls --digests > action-timing-evidence/docker-images-after.txt 2>&1 || true
+          df -h > action-timing-evidence/df-after.txt
+
+      - name: Require the expected verdict
+        if: always()
+        env:
+          OUTCOME: ${{ steps['cold-v031'].outcome }}${{ steps['cold-candidate'].outcome }}
+          EXPECTED_CONTROL: ${CONTROL_NAME:-clean}
+        run: |
+          set -euo pipefail
+          outcome="$(cat action-timing-evidence/step-outcome)"
+          passed="$(cat action-timing-evidence/passed)"
+          if [ "$EXPECTED_CONTROL" = negative ]; then
+            test "$outcome" = failure
+            test "$passed" = false
+          else
+            test "$outcome" = success
+            test "$passed" = true
+          fi
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cold-transport-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+          path: action-timing-evidence/
+          if-no-files-found: error
