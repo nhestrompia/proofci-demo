@@ -8,7 +8,7 @@ permissions:
 env:
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   V031_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
-  CANDIDATE_SHA: e7fd46e6e18eda1ce9aab56d26477c1d64defd0d
+  CANDIDATE_SHA: 2a9f58034a2ab952cc2ff8224f01e7465de7b478
   RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881
   TS_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:53211594aed3d94793010beddf3864e5bfc56b5b6038280534d4d8eedabb2515
 jobs:
@@ -58,7 +58,7 @@ jobs:
         id: cold-candidate
         if: matrix.treatment == 'candidate'
         continue-on-error: true
-        uses: nhestrompia/proofci@e7fd46e6e18eda1ce9aab56d26477c1d64defd0d
+        uses: nhestrompia/proofci@2a9f58034a2ab952cc2ff8224f01e7465de7b478
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
