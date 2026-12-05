@@ -59,6 +59,13 @@ jobs:
           base: ${{ env.FIXTURE_BASE }}
           artifact-name: proofci-report-cold-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
+      - name: Check out the lazy prototype harness
+        if: matrix.treatment == 'lazy'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          persist-credentials: false
+
       - name: Start lazy prototype wall clock
         if: matrix.treatment == 'lazy'
         run: date +%s%N > action-timing-evidence/lazy-start-ns
@@ -95,7 +102,9 @@ jobs:
           PROOFCI_PATH: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           BASE_SHA: ${{ env.FIXTURE_BASE }}
           HEAD_SHA: ${{ github.sha }}
-        run: python3 scripts/lazy_verify.py
+        run: |
+          cp -r harness/scripts .
+          python3 scripts/lazy_verify.py
 
       - name: Preserve evidence
         if: always()
