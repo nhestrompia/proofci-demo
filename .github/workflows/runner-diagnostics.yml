@@ -1,6 +1,8 @@
 name: runner-containerd-diagnostics
 on:
   workflow_dispatch:
+  push:
+    branches: [bench/parallel-oci-clean-20261205]
 permissions:
   contents: read
 jobs:
