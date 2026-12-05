@@ -188,6 +188,38 @@ def replay_env(policy):
     ]
 
 
+def instrument_comparator(command):
+    """Diagnostically preserve lake comparator's raw output in /out.
+
+    This is opt-in prototype instrumentation only. It is never enabled in the
+    matched-trust comparison runs."""
+    if not os.environ.get("LAZY_INSTRUMENT_COMPARATOR"):
+        return command
+    script = r'''
+import sys
+from proofci import lean
+from proofci.cli import main
+original = lean._comparator_run
+def wrapped(ws, timeout):
+    result = original(ws, timeout)
+    try:
+        with open("/out/comparator-output.txt", "a") as handle:
+            handle.write("\n=== comparator workspace=%s status=%s ===\n" % (ws.root, result.status))
+            handle.write(result.output)
+            handle.write("\n=== end comparator ===\n")
+    except Exception as error:
+        print("comparator instrumentation failed: %r" % (error,), file=sys.stderr)
+    return result
+lean._comparator_run = wrapped
+sys.argv = ["proofci"] + sys.argv[1:]
+raise SystemExit(main())
+'''
+    image = os.environ["IMAGE"]
+    index = command.index(image)
+    args = command[index + 1:]
+    return command[:index] + ["--entrypoint", "/usr/bin/python3", image, "-c", script] + args
+
+
 def run_image(base, head, policy, out):
     out.mkdir(parents=True, exist_ok=True)
     os.chmod(out, 0o777)
@@ -207,6 +239,7 @@ def run_image(base, head, policy, out):
         os.environ["IMAGE"], "check", "--base", "/base", "--head", "/head", "--vendor", "/vendor",
         "--policy", policy, "--report", "/out/report.json", "--summary", "/out/summary.md",
     ]
+    command = instrument_comparator(command)
     status = run_container(command, "verifier-check", container_timeout("PROOFCI_CHECK_CONTAINER_TIMEOUT", 1120))
     report = out / "report.json"
     return status, (json.loads(report.read_text()) if report.exists() else None)
