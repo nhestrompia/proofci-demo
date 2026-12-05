@@ -1,0 +1,37 @@
+name: runner-containerd-diagnostics
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Inspect Docker and containerd
+        run: |
+          set -x
+          docker version || true
+          docker info 2>/dev/null | sed -n '/Storage Driver/,+8p' || true
+          docker info --format '{{json .DriverStatus}}' || true
+          containerd --version || true
+          ctr --version || true
+          runc --version || true
+          ls -l /run/containerd/containerd.sock /var/run/containerd/containerd.sock /run/docker/containerd/containerd.sock 2>&1 || true
+          sudo ss -xlp 2>/dev/null | grep -E 'containerd|docker' || true
+          ps aux | grep -E '[c]ontainerd|[d]ockerd' || true
+          systemctl status containerd --no-pager 2>&1 | head -30 || true
+          systemctl status docker --no-pager 2>&1 | head -30 || true
+          ls -l /etc/containerd /etc/docker 2>&1 || true
+          sudo cat /etc/containerd/config.toml 2>/dev/null || true
+          sudo cat /etc/docker/daemon.json 2>/dev/null || true
+      - name: Test containerd namespace visibility
+        run: |
+          set -x
+          for sock in /run/containerd/containerd.sock /var/run/containerd/containerd.sock /run/docker/containerd/containerd.sock; do
+            if [ -S "$sock" ]; then
+              echo "socket=$sock"
+              sudo ctr --address "$sock" namespaces ls 2>&1 || true
+              sudo ctr --address "$sock" -n moby images ls 2>&1 | head || true
+            fi
+          done
