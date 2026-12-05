@@ -1,0 +1,50 @@
+name: container startup diagnostics
+on:
+  push:
+    branches: [bench/container-startup-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.image }} first-${{ matrix.first }} r${{ matrix.repetition }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [rust, typescript]
+        first: [shell, python]
+        repetition: [1, 2]
+    env:
+      RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881
+      TS_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:53211594aed3d94793010beddf3864e5bfc56b5b6038280534d4d8eedabb2515
+    steps:
+      - name: Measure first container and first verifier startup
+        run: |
+          set -euo pipefail
+          image="$TS_IMAGE"
+          if [ "${{ matrix.image }}" = rust ]; then image="$RUST_IMAGE"; fi
+          echo "first=${{ matrix.first }} image=${{ matrix.image }} rep=${{ matrix.repetition }}"
+          pull_start=$(date +%s%3N)
+          docker pull -q "$image" >/dev/null
+          echo "pull_ms=$(( $(date +%s%3N)-pull_start ))"
+          run_shell() {
+            start=$(date +%s%3N)
+            docker run --rm --entrypoint /bin/sh "$image" -c true
+            echo "$1_shell_true_ms=$(( $(date +%s%3N)-start ))"
+          }
+          run_python() {
+            start=$(date +%s%3N)
+            docker run --rm "$image" --help >/dev/null
+            echo "$1_python_help_ms=$(( $(date +%s%3N)-start ))"
+          }
+          if [ "${{ matrix.first }}" = shell ]; then
+            run_shell first
+            run_python second
+          else
+            run_python first
+            run_shell second
+          fi
+          run_python third
+          run_shell third
