@@ -26,13 +26,7 @@ jobs:
           if [ "$MODE" = ctr-parallel ] || [ "$MODE" = docker-containerd ]; then
             sudo mkdir -p /etc/containerd
             if [ "$MODE" = ctr-parallel ]; then
-              cat <<'EOF2' | sudo tee /etc/containerd/config.toml
-              version = 3
-              [plugins.'io.containerd.transfer.v1.local']
-                max_concurrent_downloads = 8
-                concurrent_layer_fetch_buffer = 16777216
-                max_concurrent_unpacks = 4
-EOF2
+              printf '%s\n' 'version = 3' "[plugins.'io.containerd.transfer.v1.local']" '  max_concurrent_downloads = 8' '  concurrent_layer_fetch_buffer = 16777216' '  max_concurrent_unpacks = 4' | sudo tee /etc/containerd/config.toml
             fi
           fi
           if [ "$MODE" != docker-overlay2 ]; then
