@@ -23,9 +23,7 @@ jobs:
           set -euxo pipefail
           if [ "${{ matrix.treatment }}" = prewarmed ]; then
             mkdir /tmp/warm-root
-            cat > /tmp/warm.c <<'EOF'
-int main(void) { return 0; }
-EOF
+            printf 'int main(void) { return 0; }\n' > /tmp/warm.c
             gcc -static -Os -o /tmp/warm-root/warm /tmp/warm.c
             tar -C /tmp/warm-root -cf /tmp/warm.tar warm
             docker import /tmp/warm.tar proofci-warm:local >/dev/null
