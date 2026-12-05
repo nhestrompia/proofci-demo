@@ -12,8 +12,8 @@ env:
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   V031_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
   CANDIDATE_SHA: 4290a330eee491d7fa492fe0751c79556bf1ec97
-  RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881
-  TS_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:53211594aed3d94793010beddf3864e5bfc56b5b6038280534d4d8eedabb2515
+  RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:7a8cbe0de3dd4dec0b7cf68fd7cb622829315deee708559c82edce740abfbabe
+  TS_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:5cc2ae699d962f02650a2393e6393a74ec036969ac5ac3ff46ec9d72a95ec649
 jobs:
   measure:
     name: ${{ matrix.treatment }} ${{ matrix.case }} s${{ matrix.sample }}
