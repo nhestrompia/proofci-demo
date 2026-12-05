@@ -1,0 +1,160 @@
+name: ProofCI lazyfs transport comparison
+on:
+  push:
+    branches: [bench/lazyfs-positive-20261205, bench/lazyfs-negative-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+  pull-requests: read
+env:
+  CONTROL_NAME: clean
+  FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+  V031_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
+  LAZY_ARTIFACT_DIGEST: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  LAZY_BUILDER_COMMIT: 0000000000000000000000000000000000000000
+jobs:
+  measure:
+    name: ${{ matrix.treatment }} ${{ matrix.case }} s${{ matrix.sample }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        treatment: [v031, lazy]
+        case: [ledger, uniswap]
+        sample: [1, 2]
+    steps:
+      - name: Require a cold ProofCI image store
+        run: |
+          set -euo pipefail
+          mkdir -p action-timing-evidence
+          docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
+          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
+            echo "::error::This runner is not cold for ProofCI."
+            exit 1
+          fi
+          {
+            echo "case=${{ matrix.case }}"
+            echo "treatment=${{ matrix.treatment }}"
+            echo "sample=${{ matrix.sample }}"
+            echo "control=${CONTROL_NAME:-clean}"
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "runner_name=${{ runner.name }}"
+            echo "runner_os=${{ runner.os }}"
+            echo "runner_arch=${{ runner.arch }}"
+            echo "runner_environment=${{ runner.environment }}"
+            echo "sha=${{ github.sha }}"
+            echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+          } > action-timing-evidence/context.env
+
+      - name: cold v0.3.1 signed production check
+        id: cold-v031
+        if: matrix.treatment == 'v031'
+        continue-on-error: true
+        uses: nhestrompia/proofci@20a508963653ecd9027119b6bd82e2e2fff553ae
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          artifact-name: proofci-report-cold-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+
+      - name: Start lazy prototype wall clock
+        if: matrix.treatment == 'lazy'
+        run: date +%s%N > action-timing-evidence/lazy-start-ns
+
+      - name: Check out the protected base for lazy prototype
+        if: matrix.treatment == 'lazy'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.FIXTURE_BASE }}
+          path: .proofci/base
+          persist-credentials: false
+
+      - name: Check out the candidate for lazy prototype
+        if: matrix.treatment == 'lazy'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .proofci/head
+          persist-credentials: false
+
+      - name: Allow nested sandboxes on this disposable runner
+        if: matrix.treatment == 'lazy'
+        run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: cold authenticated lazyfs prototype check
+        id: cold-lazy
+        if: matrix.treatment == 'lazy'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LAZY_ARTIFACT_DIGEST: ${{ env.LAZY_ARTIFACT_DIGEST }}
+          LAZY_BUILDER_COMMIT: ${{ env.LAZY_BUILDER_COMMIT }}
+          PROOFCI_SOURCE_COMMIT: ${{ env.V031_SHA }}
+          PROOFCI_PATH: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          BASE_SHA: ${{ env.FIXTURE_BASE }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python3 scripts/lazy_verify.py
+
+      - name: Preserve evidence
+        if: always()
+        env:
+          V031_REPORT: ${{ steps['cold-v031'].outputs.report }}
+          LAZY_REPORT: ${{ steps['cold-lazy'].outputs.report }}
+          V031_PASSED: ${{ steps['cold-v031'].outputs.passed }}
+          LAZY_PASSED: ${{ steps['cold-lazy'].outputs.passed }}
+          V031_OUTCOME: ${{ steps['cold-v031'].outcome }}
+          LAZY_OUTCOME: ${{ steps['cold-lazy'].outcome }}
+          TREATMENT: ${{ matrix.treatment }}
+        run: |
+          set -euo pipefail
+          if [ "$TREATMENT" = v031 ]; then
+            REPORT="$V031_REPORT"; PASSED="$V031_PASSED"; OUTCOME="$V031_OUTCOME"
+          else
+            REPORT="$LAZY_REPORT"; PASSED="$LAZY_PASSED"; OUTCOME="$LAZY_OUTCOME"
+          fi
+          echo "$REPORT" > action-timing-evidence/report-path
+          echo "$PASSED" > action-timing-evidence/passed
+          echo "$OUTCOME" > action-timing-evidence/step-outcome
+          echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/ended.env
+          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
+            cp "$REPORT" action-timing-evidence/report.json
+            summary="${REPORT%/report.json}/summary.md"
+            [ ! -f "$summary" ] || cp "$summary" action-timing-evidence/summary.md
+          fi
+          if [ -f action-timing-evidence/lazy-start-ns ]; then
+            end=$(date +%s%N)
+            python3 -c 'import sys; print(round((int(sys.argv[2])-int(sys.argv[1]))/1e9,3))'               "$(cat action-timing-evidence/lazy-start-ns)" "$end" > action-timing-evidence/lazy-visible-wall-seconds
+          fi
+          if [ -d lazyfs-work ]; then
+            cp lazyfs-work/timings.json action-timing-evidence/lazy-timings.json 2>/dev/null || true
+            cp lazyfs-work/lazyfs-stats.json action-timing-evidence/lazyfs-stats.json 2>/dev/null || true
+            cp lazyfs-work/mount.log action-timing-evidence/lazyfs-mount.log 2>/dev/null || true
+          fi
+          docker image ls --digests > action-timing-evidence/docker-images-after.txt 2>&1 || true
+          df -h > action-timing-evidence/df-after.txt
+
+      - name: Require the expected verdict
+        if: always()
+        env:
+          EXPECTED_CONTROL: ${{ env.CONTROL_NAME }}
+        run: |
+          set -euo pipefail
+          outcome="$(cat action-timing-evidence/step-outcome)"
+          passed="$(cat action-timing-evidence/passed)"
+          if [ "$EXPECTED_CONTROL" = negative ]; then
+            test "$outcome" = failure
+            test "$passed" = false
+          else
+            test "$outcome" = success
+            test "$passed" = true
+          fi
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lazyfs-transport-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+          path: action-timing-evidence/
+          if-no-files-found: error
