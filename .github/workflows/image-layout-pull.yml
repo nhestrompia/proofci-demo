@@ -1,0 +1,30 @@
+name: image layout pull diagnostics
+on:
+  push:
+    branches: [bench/image-layout-pull-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.variant }} r${{ matrix.repetition }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [full, rust, typescript]
+        repetition: [1, 2]
+    env:
+      FULL_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:716e8a7332099839a01f8e2a088e55d38c54f7fdf4daaa2f0cbef8b801cb2065
+      RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:7a8cbe0de3dd4dec0b7cf68fd7cb622829315deee708559c82edce740abfbabe
+      TS_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:5cc2ae699d962f02650a2393e6393a74ec036969ac5ac3ff46ec9d72a95ec649
+    steps:
+      - name: Measure cold pull by image layout
+        run: |
+          set -euo pipefail
+          image="${{ matrix.variant == 'full' && env.FULL_IMAGE || (matrix.variant == 'rust' && env.RUST_IMAGE || env.TS_IMAGE) }}"
+          echo "variant=${{ matrix.variant }} rep=${{ matrix.repetition }}"
+          start=$(date +%s%3N)
+          docker pull -q "$image" >/dev/null
+          echo "pull_ms=$(( $(date +%s%3N)-start ))"
