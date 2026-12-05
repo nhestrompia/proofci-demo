@@ -6,6 +6,48 @@ on:
 permissions:
   contents: read
 jobs:
+
+  parallel-pull:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Measure baseline docker pull
+        run: |
+          set -euxo pipefail
+          docker system prune -af >/dev/null 2>&1 || true
+          /usr/bin/time -f 'baseline_pull_seconds=%e' docker pull -q ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881 >/tmp/baseline.out 2>/tmp/baseline.time || cat /tmp/baseline.time
+          cat /tmp/baseline.time
+          docker info 2>/dev/null | sed -n '/Storage Driver/,+6p'
+      - name: Enable containerd image store and parallel unpack
+        run: |
+          set -euxo pipefail
+          sudo mkdir -p /etc/containerd /etc/docker
+          cat <<'EOF2' | sudo tee /etc/containerd/config.toml
+          version = 3
+          [plugins.'io.containerd.transfer.v1.local']
+            max_concurrent_downloads = 8
+            concurrent_layer_fetch_buffer = 16777216
+            max_concurrent_unpacks = 4
+          EOF2
+          cat <<'EOF2' | sudo tee /etc/docker/daemon.json
+          {"features":{"containerd-snapshotter":true}}
+          EOF2
+          sudo systemctl restart containerd
+          sleep 2
+          sudo systemctl restart docker
+          sleep 3
+          docker info 2>/dev/null | sed -n '/Storage Driver/,+8p'
+          docker info --format '{{json .DriverStatus}}'
+          sudo journalctl -u containerd --since '2 minutes ago' --no-pager | grep -i -E 'error|unpack|transfer' | tail -20 || true
+      - name: Measure parallel-containerd docker pull
+        run: |
+          set -euxo pipefail
+          docker system prune -af >/dev/null 2>&1 || true
+          /usr/bin/time -f 'parallel_pull_seconds=%e' docker pull -q ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881 >/tmp/parallel.out 2>/tmp/parallel.time || cat /tmp/parallel.time
+          cat /tmp/parallel.time
+          docker image ls --digests | grep proofci || true
+          sudo ctr -n moby images ls 2>&1 | head || true
+          docker run --rm ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881 --help >/dev/null && echo container-start-ok
   diagnose:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
