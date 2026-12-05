@@ -1,0 +1,44 @@
+name: container prewarm diagnostics
+on:
+  push:
+    branches: [bench/container-prewarm-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.treatment }} r${{ matrix.repetition }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        treatment: [cold, prewarmed]
+        repetition: [1, 2]
+    env:
+      IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:5cc2ae699d962f02650a2393e6393a74ec036969ac5ac3ff46ec9d72a95ec649
+    steps:
+      - name: Measure whether a minimal container absorbs first-use cost
+        run: |
+          set -euxo pipefail
+          if [ "${{ matrix.treatment }}" = prewarmed ]; then
+            mkdir /tmp/warm-root
+            cat > /tmp/warm.c <<'EOF'
+int main(void) { return 0; }
+EOF
+            gcc -static -Os -o /tmp/warm-root/warm /tmp/warm.c
+            tar -C /tmp/warm-root -cf /tmp/warm.tar warm
+            docker import /tmp/warm.tar proofci-warm:local >/dev/null
+            warm_start=$(date +%s%3N)
+            docker run --rm --entrypoint /warm proofci-warm:local
+            echo "prewarm_ms=$(( $(date +%s%3N)-warm_start ))"
+          fi
+          pull_start=$(date +%s%3N)
+          docker pull -q "$IMAGE" >/dev/null
+          echo "pull_ms=$(( $(date +%s%3N)-pull_start ))"
+          first_start=$(date +%s%3N)
+          docker run --rm "$IMAGE" --help >/dev/null
+          echo "first_python_ms=$(( $(date +%s%3N)-first_start ))"
+          second_start=$(date +%s%3N)
+          docker run --rm "$IMAGE" --help >/dev/null
+          echo "second_python_ms=$(( $(date +%s%3N)-second_start ))"
