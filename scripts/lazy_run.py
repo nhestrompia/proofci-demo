@@ -62,10 +62,10 @@ def lazy_root_opts():
     root = os.environ.get("PROOFCI_LAZY_ROOT")
     if not root:
         return []
-    skip = {"dev", "proc", "sys", "tmp", "run"}
+    keep = {"etc", "opt", "usr"}
     opts = []
     for name in sorted(os.listdir(root)):
-        if name in skip or name.startswith("."):
+        if name not in keep or name.startswith("."):
             continue
         path = os.path.join(root, name)
         if os.path.isdir(path) and not os.path.islink(path):

@@ -201,10 +201,10 @@ def bootstrap(work, artifact_digest, builder_commit, source_commit):
     return root, manifest_path, lazyfs
 
 
-def add_dir(tar, name):
+def add_dir(tar, name, mode=0o755):
     info = tarfile.TarInfo(name)
     info.type = tarfile.DIRTYPE
-    info.mode = 0o755
+    info.mode = mode
     tar.addfile(info)
 
 
@@ -219,8 +219,13 @@ def add_symlink(tar, name, target):
 def seed_image(work, lazyfs):
     seed = work / "seed.tar"
     with tarfile.open(seed, "w") as tar:
-        for directory in ("usr", "opt", "etc", "var", "work", "tmp"):
+        for directory in ("usr", "opt", "etc", "var", "work", "tmp", "home", "boot", "media", "mnt", "srv"):
             add_dir(tar, directory)
+        add_dir(tar, "root", 0o700)
+        for directory in ("run", "var/lib", "var/cache", "var/log"):
+            add_dir(tar, directory)
+        for directory in ("run/lock", "run/user", "var/tmp"):
+            add_dir(tar, directory, 0o1777)
         for name, target in (("bin", "usr/bin"), ("lib", "usr/lib"), ("sbin", "usr/sbin"), ("lib64", "usr/lib64")):
             add_symlink(tar, name, target)
         info = tarfile.TarInfo("init")
