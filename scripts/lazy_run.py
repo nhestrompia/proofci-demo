@@ -200,8 +200,8 @@ import sys
 from proofci import lean
 from proofci.cli import main
 original = lean._comparator_run
-def wrapped(ws, timeout):
-    result = original(ws, timeout)
+def wrapped(ws, timeout, *args, **kwargs):
+    result = original(ws, timeout, *args, **kwargs)
     try:
         with open("/out/comparator-output.txt", "a") as handle:
             handle.write("\n=== comparator workspace=%s status=%s ===\n" % (ws.root, result.status))
