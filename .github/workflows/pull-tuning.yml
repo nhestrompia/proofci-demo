@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         image: [rust, typescript]
-        treatment: [default, parallel8, parallel16]
+        treatment: [default, containerd, containerd8]
         repetition: [1, 2]
     env:
       RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881
@@ -32,13 +32,16 @@ jobs:
           echo "runner=${{ runner.name }} arch=${{ runner.arch }} treatment=${{ matrix.treatment }} image=${{ matrix.image }} rep=${{ matrix.repetition }}"
           configure_start=$(date +%s%3N)
           if [ "${{ matrix.treatment }}" != default ]; then
-            downloads=8
-            if [ "${{ matrix.treatment }}" = parallel16 ]; then downloads=16; fi
             sudo mkdir -p /etc/docker
             if sudo test -f /etc/docker/daemon.json; then sudo cp /etc/docker/daemon.json /tmp/daemon-before.json; else echo '{}' | sudo tee /tmp/daemon-before.json >/dev/null; fi
-            printf '{"max-concurrent-downloads":%s}\n' "$downloads" | sudo tee /etc/docker/daemon.json >/dev/null
+            if [ "${{ matrix.treatment }}" = containerd8 ]; then
+              printf '{"features":{"containerd-snapshotter":true},"max-concurrent-downloads":8}\n' | sudo tee /etc/docker/daemon.json >/dev/null
+            else
+              printf '{"features":{"containerd-snapshotter":true}}\n' | sudo tee /etc/docker/daemon.json >/dev/null
+            fi
+            sudo systemctl restart containerd || true
             sudo systemctl restart docker
-            for i in 1 2 3 4 5 6 7 8 9 10; do docker info >/dev/null 2>&1 && break; sleep 0.5; done
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do docker info >/dev/null 2>&1 && break; sleep 0.5; done
           fi
           configure_end=$(date +%s%3N)
           echo "daemon_configure_ms=$((configure_end-configure_start))"
