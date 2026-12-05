@@ -1,0 +1,69 @@
+name: toolchain-delivery-matrix
+on:
+  workflow_dispatch:
+  push:
+    branches: [bench/parallel-oci-clean-20261205]
+permissions:
+  contents: read
+env:
+  RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881
+jobs:
+  measure:
+    name: ${{ matrix.mode }} r${{ matrix.repetition }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [docker-overlay2, docker-containerd, ctr-default, ctr-parallel]
+        repetition: [1, 2]
+    steps:
+      - name: Configure measurement mode
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euxo pipefail
+          if [ "$MODE" = ctr-parallel ] || [ "$MODE" = docker-containerd ]; then
+            sudo mkdir -p /etc/containerd
+            if [ "$MODE" = ctr-parallel ]; then
+              cat <<'EOF2' | sudo tee /etc/containerd/config.toml
+              version = 3
+              [plugins.'io.containerd.transfer.v1.local']
+                max_concurrent_downloads = 8
+                concurrent_layer_fetch_buffer = 16777216
+                max_concurrent_unpacks = 4
+EOF2
+            fi
+          fi
+          if [ "$MODE" != docker-overlay2 ]; then
+            sudo mkdir -p /etc/docker
+            echo '{"features":{"containerd-snapshotter":true}}' | sudo tee /etc/docker/daemon.json
+            restart_start=$(date +%s%3N)
+            sudo systemctl restart containerd || true
+            sleep 1
+            sudo systemctl restart docker
+            sleep 2
+            restart_end=$(date +%s%3N)
+            echo "daemon_setup_ms=$((restart_end-restart_start))"
+            docker info --format '{{json .DriverStatus}}'
+          fi
+      - name: Measure image delivery
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euxo pipefail
+          case "$MODE" in
+            docker-overlay2|docker-containerd)
+              /usr/bin/time -f 'pull_seconds=%e' docker pull -q "$RUST_IMAGE" >/tmp/pull.out 2>/tmp/pull.time
+              ;;
+            ctr-default|ctr-parallel)
+              /usr/bin/time -f 'pull_seconds=%e' sudo ctr -n moby images pull "$RUST_IMAGE" >/tmp/pull.out 2>/tmp/pull.time
+              ;;
+          esac
+          cat /tmp/pull.time
+          tail -20 /tmp/pull.out
+          sync
+          /usr/bin/time -f 'first_start_seconds=%e' docker run --rm --entrypoint /bin/sh "$RUST_IMAGE" -c 'test -x /opt/lean/bin/lean' >/dev/null 2>/tmp/start1.time || cat /tmp/start1.time
+          /usr/bin/time -f 'second_start_seconds=%e' docker run --rm --entrypoint /bin/sh "$RUST_IMAGE" -c 'test -x /opt/lean/bin/lean' >/dev/null 2>/tmp/start2.time || cat /tmp/start2.time
+          cat /tmp/start1.time /tmp/start2.time
+          docker image ls --digests | grep proofci-toolchain || true
