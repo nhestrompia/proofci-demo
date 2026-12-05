@@ -36,15 +36,7 @@ jobs:
             if [ "${{ matrix.treatment }}" = parallel16 ]; then downloads=16; fi
             sudo mkdir -p /etc/docker
             if sudo test -f /etc/docker/daemon.json; then sudo cp /etc/docker/daemon.json /tmp/daemon-before.json; else echo '{}' | sudo tee /tmp/daemon-before.json >/dev/null; fi
-            python3 - <<PY | sudo tee /etc/docker/daemon.json >/dev/null
-          import json
-          try:
-            config=json.load(open('/tmp/daemon-before.json'))
-          except Exception:
-            config={}
-          config['max-concurrent-downloads']=$downloads
-          print(json.dumps(config, sort_keys=True))
-          PY
+            printf '{"max-concurrent-downloads":%s}\n' "$downloads" | sudo tee /etc/docker/daemon.json >/dev/null
             sudo systemctl restart docker
             for i in 1 2 3 4 5 6 7 8 9 10; do docker info >/dev/null 2>&1 && break; sleep 0.5; done
           fi
