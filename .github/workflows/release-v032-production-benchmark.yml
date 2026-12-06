@@ -1,0 +1,412 @@
+name: ProofCI v0.3.2 production release benchmark
+
+on:
+  push:
+    branches: [bench/release-v032-production-20261206]
+  workflow_dispatch:
+
+concurrency:
+  group: release-v032-production-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  actions: read
+  contents: read
+  packages: read
+
+env:
+  BEFORE_PROOFCI_REF: v0.3.1
+  BEFORE_PROOFCI_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
+  AFTER_PROOFCI_SHA: 66e5e8d6673b5c4627584f3e1f96884cfc751c95
+  FIXTURE_BASE: 16887987c2becb9feac05025b982c7edf8230afb
+
+jobs:
+  signed-image-gate:
+    name: verified signed image gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Require signed production full and language images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p signed-image-gate
+          repo=ghcr.io/nhestrompia/proofci-toolchain
+          verify_digest() {
+            local sha="$1" suffix="$2" tag manifest digest
+            tag="$sha$suffix"
+            manifest=$(docker buildx imagetools inspect "$repo:$tag" --format '{{json .Manifest}}' 2>/dev/null) || return 2
+            digest=$(printf '%s' "$manifest" | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+            gh attestation verify "oci://$repo@$digest" --repo nhestrompia/proofci \
+              --signer-workflow nhestrompia/proofci/.github/workflows/ci.yml \
+              --source-ref refs/heads/main --source-digest "$sha" >/tmp/attestation.log 2>&1 || return 1
+            printf '%s\n' "$digest"
+          }
+          verify_all() {
+            local sha="$1" label="$2" output="$3" suffix digest
+            : > "$output"
+            for suffix in "" -rust -typescript; do
+              if ! digest=$(verify_digest "$sha" "$suffix"); then
+                return 1
+              fi
+              echo "${label}${suffix}=$digest" >> "$output"
+            done
+          }
+          : > signed-image-gate/digests.env
+          if ! verify_all "$BEFORE_PROOFCI_SHA" baseline signed-image-gate/baseline.env; then
+            echo "::error::The signed v0.3.1 production images are unavailable or do not verify."
+            cat /tmp/attestation.log 2>/dev/null || true
+            exit 1
+          fi
+          cat signed-image-gate/baseline.env >> signed-image-gate/digests.env
+          deadline=$(( $(date +%s) + 13500 ))
+          attempt=0
+          while true; do
+            attempt=$(( attempt + 1 ))
+            if verify_all "$AFTER_PROOFCI_SHA" candidate signed-image-gate/candidate.env; then
+              cat signed-image-gate/candidate.env >> signed-image-gate/digests.env
+              cat signed-image-gate/digests.env
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::Timed out waiting for signed production images for $AFTER_PROOFCI_SHA."
+              cat /tmp/attestation.log 2>/dev/null || true
+              exit 1
+            fi
+            echo "waiting for verified candidate images (attempt $attempt)"
+            sleep 60
+          done
+      - name: Upload signed image gate evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proofci-v032-signed-image-gate
+          path: signed-image-gate/
+          if-no-files-found: error
+
+  measure:
+    # Samples use AB/BA/AB/BA treatment order. Every job is a separate fresh
+    # GitHub-hosted runner, so this balances scheduler/time ordering without
+    # letting any second measurement reuse a warm image store or workspace.
+    name: s${{ matrix.sample }} ${{ matrix.treatment }} ${{ matrix.case }}
+    needs: signed-image-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sample: 1
+            treatment: before
+            case: rust-clean
+            planned_order: before-first
+          - sample: 1
+            treatment: after
+            case: rust-clean
+            planned_order: before-first
+          - sample: 1
+            treatment: before
+            case: rust-failing
+            planned_order: before-first
+          - sample: 1
+            treatment: after
+            case: rust-failing
+            planned_order: before-first
+          - sample: 1
+            treatment: before
+            case: ts-clean
+            planned_order: before-first
+          - sample: 1
+            treatment: after
+            case: ts-clean
+            planned_order: before-first
+          - sample: 1
+            treatment: before
+            case: ts-failing
+            planned_order: before-first
+          - sample: 1
+            treatment: after
+            case: ts-failing
+            planned_order: before-first
+          - sample: 2
+            treatment: after
+            case: rust-clean
+            planned_order: after-first
+          - sample: 2
+            treatment: before
+            case: rust-clean
+            planned_order: after-first
+          - sample: 2
+            treatment: after
+            case: rust-failing
+            planned_order: after-first
+          - sample: 2
+            treatment: before
+            case: rust-failing
+            planned_order: after-first
+          - sample: 2
+            treatment: after
+            case: ts-clean
+            planned_order: after-first
+          - sample: 2
+            treatment: before
+            case: ts-clean
+            planned_order: after-first
+          - sample: 2
+            treatment: after
+            case: ts-failing
+            planned_order: after-first
+          - sample: 2
+            treatment: before
+            case: ts-failing
+            planned_order: after-first
+          - sample: 3
+            treatment: before
+            case: rust-clean
+            planned_order: before-first
+          - sample: 3
+            treatment: after
+            case: rust-clean
+            planned_order: before-first
+          - sample: 3
+            treatment: before
+            case: rust-failing
+            planned_order: before-first
+          - sample: 3
+            treatment: after
+            case: rust-failing
+            planned_order: before-first
+          - sample: 3
+            treatment: before
+            case: ts-clean
+            planned_order: before-first
+          - sample: 3
+            treatment: after
+            case: ts-clean
+            planned_order: before-first
+          - sample: 3
+            treatment: before
+            case: ts-failing
+            planned_order: before-first
+          - sample: 3
+            treatment: after
+            case: ts-failing
+            planned_order: before-first
+          - sample: 4
+            treatment: after
+            case: rust-clean
+            planned_order: after-first
+          - sample: 4
+            treatment: before
+            case: rust-clean
+            planned_order: after-first
+          - sample: 4
+            treatment: after
+            case: rust-failing
+            planned_order: after-first
+          - sample: 4
+            treatment: before
+            case: rust-failing
+            planned_order: after-first
+          - sample: 4
+            treatment: after
+            case: ts-clean
+            planned_order: after-first
+          - sample: 4
+            treatment: before
+            case: ts-clean
+            planned_order: after-first
+          - sample: 4
+            treatment: after
+            case: ts-failing
+            planned_order: after-first
+          - sample: 4
+            treatment: before
+            case: ts-failing
+            planned_order: after-first
+    steps:
+      - name: Require a cold ProofCI image store and record provenance context
+        run: |
+          set -euo pipefail
+          mkdir -p action-timing-evidence
+          docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
+          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci'; then
+            echo "::error::This runner is not cold for ProofCI."
+            exit 1
+          fi
+          case "${{ matrix.case }}" in
+            rust-clean|rust-failing) variant=rust ;;
+            *) variant=typescript ;;
+          esac
+          if [ "${{ matrix.treatment }}" = before ]; then
+            proofci_sha="$BEFORE_PROOFCI_SHA"
+            action_ref="$BEFORE_PROOFCI_REF"
+          else
+            proofci_sha="$AFTER_PROOFCI_SHA"
+            action_ref="$AFTER_PROOFCI_SHA"
+          fi
+          {
+            echo "case=${{ matrix.case }}"
+            echo "treatment=${{ matrix.treatment }}"
+            echo "sample=${{ matrix.sample }}"
+            echo "planned_order=${{ matrix.planned_order }}"
+            echo "variant=$variant"
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "runner_name=${{ runner.name }}"
+            echo "runner_os=${{ runner.os }}"
+            echo "runner_arch=${{ runner.arch }}"
+            echo "runner_environment=${{ runner.environment }}"
+            echo "consumer_sha=${{ github.sha }}"
+            echo "fixture_base=$FIXTURE_BASE"
+            echo "proofci_sha=$proofci_sha"
+            echo "action_ref=$action_ref"
+            echo "image_input=none"
+            echo "resolution_mode=normal signed full/language image resolution"
+            echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+          } > action-timing-evidence/context.env
+
+      - name: production before ProofCI consumer check
+        id: production-before
+        if: matrix.treatment == 'before'
+        continue-on-error: true
+        uses: nhestrompia/proofci@v0.3.1
+        with:
+          path: ${{ matrix.case == 'rust-clean' && '.' || matrix.case == 'rust-failing' && 'benchmarks/ledger-failing' || matrix.case == 'ts-clean' && 'benchmarks/ts-real' || 'benchmarks/ts-real-failing' }}
+          base: ${{ env.FIXTURE_BASE }}
+          artifact-name: proofci-v032-report-before-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+
+      - name: production after ProofCI consumer check
+        id: production-after
+        if: matrix.treatment == 'after'
+        continue-on-error: true
+        uses: nhestrompia/proofci@66e5e8d6673b5c4627584f3e1f96884cfc751c95
+        with:
+          path: ${{ matrix.case == 'rust-clean' && '.' || matrix.case == 'rust-failing' && 'benchmarks/ledger-failing' || matrix.case == 'ts-clean' && 'benchmarks/ts-real' || 'benchmarks/ts-real-failing' }}
+          base: ${{ env.FIXTURE_BASE }}
+          artifact-name: proofci-v032-report-after-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+
+      - name: Preserve evidence and identify the signed image closure
+        if: always()
+        env:
+          BEFORE_REPORT: ${{ steps['production-before'].outputs.report }}
+          AFTER_REPORT: ${{ steps['production-after'].outputs.report }}
+          BEFORE_PASSED: ${{ steps['production-before'].outputs.passed }}
+          AFTER_PASSED: ${{ steps['production-after'].outputs.passed }}
+          BEFORE_OUTCOME: ${{ steps['production-before'].outcome }}
+          AFTER_OUTCOME: ${{ steps['production-after'].outcome }}
+          TREATMENT: ${{ matrix.treatment }}
+          CASE: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          if [ "$TREATMENT" = before ]; then
+            REPORT="$BEFORE_REPORT"; PASSED="$BEFORE_PASSED"; OUTCOME="$BEFORE_OUTCOME"; PROOFCI_SHA="$BEFORE_PROOFCI_SHA"
+          else
+            REPORT="$AFTER_REPORT"; PASSED="$AFTER_PASSED"; OUTCOME="$AFTER_OUTCOME"; PROOFCI_SHA="$AFTER_PROOFCI_SHA"
+          fi
+          echo "$REPORT" > action-timing-evidence/report-path
+          echo "$PASSED" > action-timing-evidence/passed
+          echo "$OUTCOME" > action-timing-evidence/step-outcome
+          echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/ended.env
+          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
+            cp "$REPORT" action-timing-evidence/report.json
+          fi
+          docker image ls --digests > action-timing-evidence/docker-images-after.txt 2>&1 || true
+          df -h > action-timing-evidence/df-after.txt
+
+          digest_for() {
+            local ref manifest
+            if manifest=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null); then
+              printf '%s' "$manifest" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("digest", ""))' 2>/dev/null || true
+            fi
+          }
+          case "$CASE" in
+            rust-clean|rust-failing) variant=rust ;;
+            *) variant=typescript ;;
+          esac
+          repo=ghcr.io/nhestrompia/proofci-toolchain
+          language_digest=$(digest_for "$repo:$PROOFCI_SHA-$variant")
+          full_digest=$(digest_for "$repo:$PROOFCI_SHA")
+          selected_digest=""
+          selected_image=""
+          if [ -f action-timing-evidence/report.json ]; then
+            selected_image=$(python3 -c 'import json; print((json.load(open("action-timing-evidence/report.json")).get("replay_context") or {}).get("image", ""))')
+            selected_digest="${selected_image##*@}"
+          fi
+          selected_resolution=unknown
+          if [ -n "$selected_digest" ] && [ "$selected_digest" = "$language_digest" ]; then
+            selected_resolution=language
+          elif [ -n "$selected_digest" ] && [ "$selected_digest" = "$full_digest" ]; then
+            selected_resolution=full
+          fi
+          {
+            echo "proofci_sha=$PROOFCI_SHA"
+            echo "expected_variant=$variant"
+            echo "language_digest=$language_digest"
+            echo "full_digest=$full_digest"
+            echo "selected_image=$selected_image"
+            echo "selected_digest=$selected_digest"
+            echo "selected_resolution=$selected_resolution"
+          } > action-timing-evidence/image-resolution.env
+
+      - name: Require the expected verdict
+        if: always()
+        run: |
+          set -euo pipefail
+          case "${{ matrix.case }}" in
+            *-clean) expected=true; outcome=success ;;
+            *-failing) expected=false; outcome=failure ;;
+          esac
+          test -f action-timing-evidence/report.json
+          test "$(cat action-timing-evidence/step-outcome)" = "$outcome"
+          test "$(cat action-timing-evidence/passed)" = "$expected"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proofci-v032-evidence-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+          path: action-timing-evidence/
+          if-no-files-found: error
+
+  aggregate:
+    name: aggregate production benchmark evidence
+    needs: measure
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download measurement evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: proofci-v032-evidence-*
+          path: evidence
+      - name: Read Actions job timing records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100" --jq '.jobs' > jobs.json
+      - name: Aggregate and validate production evidence
+        id: aggregate-evidence
+        run: |
+          set -o pipefail
+          mkdir -p aggregate
+          python3 benchmarks/release_v032_aggregate.py evidence jobs.json aggregate "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" 2>&1 | tee aggregate/validation.log
+      - name: Upload aggregate benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proofci-v032-production-benchmark-summary
+          path: aggregate/
+          if-no-files-found: error
+      - name: Publish the benchmark summary
+        if: always()
+        run: |
+          if [ -f aggregate/benchmark-summary.md ]; then
+            cat aggregate/benchmark-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
