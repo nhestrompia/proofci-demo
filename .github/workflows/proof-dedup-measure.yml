@@ -151,11 +151,11 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          test "$(cat action-timing-evidence/step-outcome)" = success
           case "${{ matrix.case }}" in
-            *-clean) expected=true ;;
-            *-failing) expected=false ;;
+            *-clean) expected=true; outcome=success ;;
+            *-failing) expected=false; outcome=failure ;;
           esac
+          test "$(cat action-timing-evidence/step-outcome)" = "$outcome"
           test "$(cat action-timing-evidence/passed)" = "$expected"
 
       - name: Upload evidence
