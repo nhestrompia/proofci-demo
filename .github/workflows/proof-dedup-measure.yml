@@ -1,0 +1,165 @@
+name: ProofCI proof-dedup consumer measurement
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  BEFORE_PROOFCI_SHA: fa36ba1aac7944aeb7cf678acc60e7b6596db4f8
+  AFTER_PROOFCI_SHA: bcf18cc7dd46ed37a36eeac2e3e320d7663ee591
+  FIXTURE_BASE: 16887987c2becb9feac05025b982c7edf8230afb
+  DEMO_IMAGE: ghcr.io/nhestrompia/proofci-demo-toolchain
+
+jobs:
+  build-images:
+    name: repack ${{ matrix.treatment }} ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        treatment: [before, after]
+        variant: [rust, typescript]
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check out the exact ProofCI treatment
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nhestrompia/proofci
+          ref: ${{ matrix.treatment == 'before' && env.BEFORE_PROOFCI_SHA || env.AFTER_PROOFCI_SHA }}
+          path: proofci-src
+          persist-credentials: false
+      - name: Repack the measurement image
+        run: |
+          set -euxo pipefail
+          base="ghcr.io/nhestrompia/proofci-toolchain:${BEFORE_PROOFCI_SHA}-${{ matrix.variant }}"
+          tag="${DEMO_IMAGE}:proof-dedup-${{ matrix.treatment }}-${{ matrix.variant }}-${GITHUB_RUN_ID}"
+          printf '%s\n' 'ARG BASE_IMAGE' 'FROM ${BASE_IMAGE}' 'USER root' 'COPY proofci /opt/proofci/proofci' 'USER 1000:1000' > Dockerfile.measure
+          docker buildx build \
+            --platform linux/amd64 \
+            --build-arg "BASE_IMAGE=$base" \
+            --tag "$tag" \
+            --push \
+            --provenance=false \
+            -f Dockerfile.measure \
+            proofci-src
+          echo "built=$tag"
+
+  measure:
+    name: ${{ matrix.treatment }} ${{ matrix.case }}
+    needs: build-images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        treatment: [before, after]
+        case: [rust-clean, rust-failing, ts-clean, ts-failing]
+    steps:
+      - name: Require a cold ProofCI image store and record provenance
+        run: |
+          set -euo pipefail
+          mkdir -p action-timing-evidence
+          docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
+          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci'; then
+            echo "::error::This runner is not cold for ProofCI."
+            exit 1
+          fi
+          case "${{ matrix.case }}" in
+            rust-clean|rust-failing) variant=rust ;;
+            *) variant=typescript ;;
+          esac
+          {
+            echo "case=${{ matrix.case }}"
+            echo "treatment=${{ matrix.treatment }}"
+            echo "variant=$variant"
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "runner_name=${{ runner.name }}"
+            echo "runner_os=${{ runner.os }}"
+            echo "runner_arch=${{ runner.arch }}"
+            echo "runner_environment=${{ runner.environment }}"
+            echo "consumer_sha=${{ github.sha }}"
+            echo "fixture_base=${FIXTURE_BASE}"
+            echo "proofci_sha=$(if [ "${{ matrix.treatment }}" = before ]; then echo "${BEFORE_PROOFCI_SHA}"; else echo "${AFTER_PROOFCI_SHA}"; fi)"
+            echo "measurement_image=${DEMO_IMAGE}:proof-dedup-${{ matrix.treatment }}-$variant-${GITHUB_RUN_ID}"
+            echo "measurement_limit=unsigned repacked image passed through the image override; attestation and normal release-tag resolution are not measured"
+            echo "measurement_limit=ordinary cold GitHub-hosted amd64 runner; image delivery is included in the action step and can dominate verifier time"
+            echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+          } > action-timing-evidence/context.env
+
+      - name: cold before ProofCI consumer check
+        id: cold-before
+        if: matrix.treatment == 'before'
+        continue-on-error: true
+        uses: nhestrompia/proofci@fa36ba1aac7944aeb7cf678acc60e7b6596db4f8
+        with:
+          path: ${{ matrix.case == 'rust-clean' && '.' || matrix.case == 'rust-failing' && 'benchmarks/ledger-failing' || matrix.case == 'ts-clean' && 'benchmarks/ts-real' || 'benchmarks/ts-real-failing' }}
+          base: ${{ env.FIXTURE_BASE }}
+          image: ghcr.io/nhestrompia/proofci-demo-toolchain:proof-dedup-before-${{ contains(matrix.case, 'rust') && 'rust' || 'typescript' }}-${{ github.run_id }}
+          artifact-name: proofci-report-dedup-before-${{ matrix.case }}-r${{ github.run_attempt }}
+
+      - name: cold after ProofCI consumer check
+        id: cold-after
+        if: matrix.treatment == 'after'
+        continue-on-error: true
+        uses: nhestrompia/proofci@bcf18cc7dd46ed37a36eeac2e3e320d7663ee591
+        with:
+          path: ${{ matrix.case == 'rust-clean' && '.' || matrix.case == 'rust-failing' && 'benchmarks/ledger-failing' || matrix.case == 'ts-clean' && 'benchmarks/ts-real' || 'benchmarks/ts-real-failing' }}
+          base: ${{ env.FIXTURE_BASE }}
+          image: ghcr.io/nhestrompia/proofci-demo-toolchain:proof-dedup-after-${{ contains(matrix.case, 'rust') && 'rust' || 'typescript' }}-${{ github.run_id }}
+          artifact-name: proofci-report-dedup-after-${{ matrix.case }}-r${{ github.run_attempt }}
+
+      - name: Preserve evidence
+        if: always()
+        env:
+          BEFORE_REPORT: ${{ steps['cold-before'].outputs.report }}
+          AFTER_REPORT: ${{ steps['cold-after'].outputs.report }}
+          BEFORE_PASSED: ${{ steps['cold-before'].outputs.passed }}
+          AFTER_PASSED: ${{ steps['cold-after'].outputs.passed }}
+          BEFORE_OUTCOME: ${{ steps['cold-before'].outcome }}
+          AFTER_OUTCOME: ${{ steps['cold-after'].outcome }}
+          TREATMENT: ${{ matrix.treatment }}
+        run: |
+          set -euo pipefail
+          if [ "$TREATMENT" = before ]; then
+            REPORT="$BEFORE_REPORT"; PASSED="$BEFORE_PASSED"; OUTCOME="$BEFORE_OUTCOME"
+          else
+            REPORT="$AFTER_REPORT"; PASSED="$AFTER_PASSED"; OUTCOME="$AFTER_OUTCOME"
+          fi
+          echo "$REPORT" > action-timing-evidence/report-path
+          echo "$PASSED" > action-timing-evidence/passed
+          echo "$OUTCOME" > action-timing-evidence/step-outcome
+          echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/ended.env
+          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
+            cp "$REPORT" action-timing-evidence/report.json
+          fi
+          docker image ls --digests > action-timing-evidence/docker-images-after.txt 2>&1 || true
+          df -h > action-timing-evidence/df-after.txt
+
+      - name: Require the expected verdict
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(cat action-timing-evidence/step-outcome)" = success
+          case "${{ matrix.case }}" in
+            *-clean) expected=true ;;
+            *-failing) expected=false ;;
+          esac
+          test "$(cat action-timing-evidence/passed)" = "$expected"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proof-dedup-consumer-${{ matrix.treatment }}-${{ matrix.case }}-r${{ github.run_attempt }}
+          path: action-timing-evidence/
+          if-no-files-found: error
