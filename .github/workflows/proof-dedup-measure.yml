@@ -2,6 +2,8 @@ name: ProofCI proof-dedup consumer measurement
 
 on:
   workflow_dispatch:
+  push:
+    branches: [bench/verifier-proof-dedup-20261206]
 
 permissions:
   contents: read
