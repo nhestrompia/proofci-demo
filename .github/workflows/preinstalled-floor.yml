@@ -1,0 +1,70 @@
+name: Signed v0.3.2 preinstalled image floor
+on:
+  push:
+    branches: [bench/v032-preinstalled-floor-20261207]
+permissions:
+  contents: read
+  packages: read
+  attestations: read
+jobs:
+  verdict:
+    name: ${{ matrix.case }} / ${{ matrix.mode }} / ${{ matrix.sample }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+        case: [rust-clean, ts-clean, rust-failing, ts-failing]
+        mode: [cold, preinstalled]
+    env:
+      CASE: ${{ matrix.case }}
+      MODE: ${{ matrix.mode }}
+      SAMPLE: ${{ matrix.sample }}
+      IMAGE: ghcr.io/nhestrompia/proofci-toolchain@${{ startsWith(matrix.case, 'rust') && 'sha256:30f00d126983ca5b1ed33a6cb2d752c6abdd7b6afdf45719054c30ac444eb936' || 'sha256:a9244188c54bcf9244c52e52c6ca6316f88e602d68a29a80e66fd79959d1bc77' }}
+    steps:
+      - name: Require a cold ProofCI image store
+        run: |
+          if docker image inspect "$IMAGE" >/dev/null 2>&1; then exit 1; fi
+      - name: Preinstall release image by verified release digest
+        if: matrix.mode == 'preinstalled'
+        run: |
+          date +%s%N > /tmp/preload-start
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" >/dev/null
+          date +%s%N > /tmp/preload-end
+      - name: Start Action clock
+        run: date +%s%N > /tmp/verdict-start
+      - uses: nhestrompia/proofci@c6820b0ea57ae553edd53a35c52b1ee18211a905
+        id: check
+        continue-on-error: true
+        with:
+          path: ${{ matrix.case == 'rust-clean' && '.' || matrix.case == 'rust-failing' && 'benchmarks/ledger-failing' || matrix.case == 'ts-clean' && 'benchmarks/ts-real' || 'benchmarks/ts-real-failing' }}
+          base: 16887987c2becb9feac05025b982c7edf8230afb
+          artifact-name: report-${{ matrix.case }}-${{ matrix.mode }}-${{ matrix.sample }}
+      - name: Stop clock and validate verdict
+        env:
+          REPORT: ${{ steps.check.outputs.report }}
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          date +%s%N > /tmp/verdict-end
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          case = os.environ["CASE"]
+          report = json.loads(Path(os.environ["REPORT"]).read_text())
+          ctx = report["replay_context"]
+          assert ctx["image"] == os.environ["IMAGE"] and ctx["image_provenance"] == "verified", ctx
+          assert ctx["head"] == os.environ["GITHUB_SHA"] and ctx["base"] == "16887987c2becb9feac05025b982c7edf8230afb"
+          clean = case.endswith("clean")
+          assert report["passed"] is clean and os.environ["OUTCOME"] == ("success" if clean else "failure")
+          gs = report["guarantees"]
+          assert len(gs) == (4 if case.startswith("rust") else 5) and all(not g["infrastructure"] for g in gs)
+          bad = {g["guarantee"] for g in gs if g["status"] == "unproven"}
+          expected = set() if clean else ({"fee-capped","zero-amount"} if case.startswith("rust") else {"positive","on-a-tick","bounded-drift"})
+          assert bad == expected and all(g["status"] in {"verified","unproven"} for g in gs)
+          def elapsed(stage):
+              return (int(Path("/tmp/"+stage+"-end").read_text())-int(Path("/tmp/"+stage+"-start").read_text()))/1e9
+          data = dict(case=case, mode=os.environ["MODE"], sample=int(os.environ["SAMPLE"]), action=elapsed("verdict"), preload=elapsed("preload") if os.environ["MODE"]=="preinstalled" else 0, verifier=report["timings_seconds"]["total"], verdict=[(g["theorem"],g["status"],g["reason"]) for g in gs])
+          print("FLOOR_RESULT "+json.dumps(data))
+          PY
