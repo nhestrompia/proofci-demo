@@ -7,7 +7,7 @@ permissions:
   contents: read
   packages: write
 env:
-  PROOFCI_SHA: 1d0b5a74b3608b3bf3dac0fdd52ec1ea99368015
+  PROOFCI_SHA: 6ee188fc9f87ba876a8fb89476d7eaeee56c6831
   BASE_IMAGE: ghcr.io/nhestrompia/proofci-toolchain:33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   MEASURE_REPOSITORY: ghcr.io/nhestrompia/proofci-demo-prepared-measure
 jobs:
@@ -117,7 +117,7 @@ jobs:
     steps:
       - name: Record runner start
         run: date -u +%Y-%m-%dT%H:%M:%SZ
-      - uses: nhestrompia/proofci@1d0b5a74b3608b3bf3dac0fdd52ec1ea99368015
+      - uses: nhestrompia/proofci@6ee188fc9f87ba876a8fb89476d7eaeee56c6831
         with:
           path: ${{ matrix.path }}
           image: ${{ needs.measurement-image.outputs.image }}
@@ -150,8 +150,12 @@ jobs:
       - name: Measure prepare on a fresh hosted runner
         run: |
           set -euo pipefail
+          pull_start=$(date +%s)
+          docker pull -q "${{ needs.measurement-image.outputs.image }}" >/dev/null
+          pull_elapsed=$(( $(date +%s) - pull_start ))
+          echo "toolchain pull before prepare: ${pull_elapsed}s"
           start=$(date +%s)
           cd proofci-src
-          PYTHONPATH=. python3 -m proofci prepare --repo "../demo/${{ matrix.path }}"             --setup none --image "${{ needs.measurement-image.outputs.image }}" --json > /tmp/prepare.json
+          PYTHONPATH=. python3 -m proofci prepare --repo "../demo/${{ matrix.path }}" --setup none --image "${{ needs.measurement-image.outputs.image }}" --json > /tmp/prepare.json
           elapsed=$(( $(date +%s) - start ))
           python3 -c 'import json,sys; x=json.load(open("/tmp/prepare.json")); print(json.dumps({"wall_seconds_including_container_start": int(sys.argv[1]), "prepare_seconds_reported": x.get("seconds"), "bundle_bytes": x.get("bundle",{}).get("bytes"), "bundle_sha256": x.get("bundle",{}).get("sha256"), "export_bytes": x.get("export_bytes"), "unchanged": x.get("bundle",{}).get("unchanged")}, indent=2))' "$elapsed"
