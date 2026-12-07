@@ -1,6 +1,8 @@
 name: prepared-proof-prepare-only
 on:
   workflow_dispatch:
+  push:
+    branches: [bench/prepared-proof-pilot]
 permissions:
   contents: read
 jobs:
