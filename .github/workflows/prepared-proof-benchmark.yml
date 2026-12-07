@@ -1,8 +1,6 @@
 name: prepared-proof-benchmark
 on:
   workflow_dispatch:
-  push:
-    branches: [bench/prepared-proof-pilot]
 permissions:
   contents: read
   packages: write

@@ -1,0 +1,42 @@
+name: prepared-proof-prepare-only
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-preparation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: rust
+            path: rust-ledger
+          - language: typescript
+            path: ts-dbl
+    name: prepare-${{ matrix.language }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: demo
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nhestrompia/proofci
+          ref: 6ee188fc9f87ba876a8fb89476d7eaeee56c6831
+          path: proofci-src
+          persist-credentials: false
+      - name: Measure prepare on a fresh hosted runner
+        run: |
+          set -euo pipefail
+          image=ghcr.io/nhestrompia/proofci-demo-prepared-measure:pilot-47723105036-1
+          pull_start=$(date +%s)
+          docker pull -q "$image" >/dev/null
+          pull_elapsed=$(( $(date +%s) - pull_start ))
+          echo "toolchain pull before prepare: ${pull_elapsed}s"
+          start=$(date +%s)
+          cd proofci-src
+          PYTHONPATH=. python3 -m proofci prepare --repo "../demo/${{ matrix.path }}" --setup none --image "$image" --json > /tmp/prepare.json
+          elapsed=$(( $(date +%s) - start ))
+          python3 -c 'import json,sys; x=json.load(open("/tmp/prepare.json")); print(json.dumps({"wall_seconds_including_container_start": int(sys.argv[1]), "prepare_seconds_reported": x.get("seconds"), "setup_seconds_reported": (x.get("toolchain") or {}).get("setup_seconds"), "bundle_bytes": x.get("bundle",{}).get("bytes"), "bundle_sha256": x.get("bundle",{}).get("sha256"), "export_bytes": x.get("export_bytes"), "unchanged": x.get("bundle",{}).get("unchanged")}, indent=2))' "$elapsed"
