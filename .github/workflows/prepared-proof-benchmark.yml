@@ -9,7 +9,7 @@ permissions:
 env:
   PROOFCI_SHA: 1d0b5a74b3608b3bf3dac0fdd52ec1ea99368015
   BASE_IMAGE: ghcr.io/nhestrompia/proofci-toolchain:33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  MEASURE_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain-measure
+  MEASURE_REPOSITORY: ghcr.io/nhestrompia/proofci-demo-prepared-measure
 jobs:
   measurement-image:
     runs-on: ubuntu-latest
