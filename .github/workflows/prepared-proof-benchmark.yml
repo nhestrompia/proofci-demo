@@ -1,0 +1,157 @@
+name: prepared-proof-benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [bench/prepared-proof-pilot]
+permissions:
+  contents: read
+  packages: write
+env:
+  PROOFCI_SHA: 1d0b5a74b3608b3bf3dac0fdd52ec1ea99368015
+  BASE_IMAGE: ghcr.io/nhestrompia/proofci-toolchain:33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
+  MEASURE_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain-measure
+jobs:
+  measurement-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nhestrompia/proofci
+          ref: ${{ env.PROOFCI_SHA }}
+          path: proofci-src
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the pilot measurement image
+        id: push
+        run: |
+          set -euo pipefail
+          image="$MEASURE_REPOSITORY:pilot-${{ github.run_id }}-${{ github.run_attempt }}"
+          {
+            echo 'FROM ghcr.io/nhestrompia/proofci-toolchain:33f3ea0bee8f2c195d0d075f095d9c3c79efaf91'
+            echo 'USER root'
+            echo 'COPY proofci /opt/proofci/proofci'
+            echo 'COPY action/seccomp.json /opt/proofci/action/seccomp.json'
+            echo 'COPY typescript/translate.mjs typescript/probe.mjs typescript/differential.mjs typescript/effect.mjs typescript/remeda.mjs typescript/paths.mjs typescript/hazard.mjs typescript/narrow.mjs typescript/hints.mjs typescript/regex.mjs typescript/mutant.mjs typescript/lean-tokens.json typescript/effect-4.1.5.manifest.json typescript/remeda-2.62.4.manifest.json typescript/bignumber.mjs typescript/bignumber-11.1.5.manifest.json /opt/proofci/typescript/'
+            echo 'RUN chmod -R a+rX /opt/proofci'
+            echo 'USER 1000:1000'
+          } > proofci-src/PreparedPilot.Dockerfile
+          docker buildx build --platform linux/amd64 -f proofci-src/PreparedPilot.Dockerfile -t "$image" --push proofci-src
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+  benchmark:
+    needs: measurement-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: rust
+            path: rust-ledger
+            mode: normal
+            prepared: "false"
+            repetition: 1
+          - language: rust
+            path: rust-ledger
+            mode: normal
+            prepared: "false"
+            repetition: 2
+          - language: rust
+            path: rust-ledger
+            mode: normal
+            prepared: "false"
+            repetition: 3
+          - language: rust
+            path: rust-ledger
+            mode: prepared
+            prepared: "true"
+            repetition: 1
+          - language: rust
+            path: rust-ledger
+            mode: prepared
+            prepared: "true"
+            repetition: 2
+          - language: rust
+            path: rust-ledger
+            mode: prepared
+            prepared: "true"
+            repetition: 3
+          - language: typescript
+            path: ts-dbl
+            mode: normal
+            prepared: "false"
+            repetition: 1
+          - language: typescript
+            path: ts-dbl
+            mode: normal
+            prepared: "false"
+            repetition: 2
+          - language: typescript
+            path: ts-dbl
+            mode: normal
+            prepared: "false"
+            repetition: 3
+          - language: typescript
+            path: ts-dbl
+            mode: prepared
+            prepared: "true"
+            repetition: 1
+          - language: typescript
+            path: ts-dbl
+            mode: prepared
+            prepared: "true"
+            repetition: 2
+          - language: typescript
+            path: ts-dbl
+            mode: prepared
+            prepared: "true"
+            repetition: 3
+    name: ${{ matrix.language }}-${{ matrix.mode }}-${{ matrix.repetition }}
+    steps:
+      - name: Record runner start
+        run: date -u +%Y-%m-%dT%H:%M:%SZ
+      - uses: nhestrompia/proofci@1d0b5a74b3608b3bf3dac0fdd52ec1ea99368015
+        with:
+          path: ${{ matrix.path }}
+          image: ${{ needs.measurement-image.outputs.image }}
+          prepared-proofs: ${{ matrix.prepared }}
+          artifact-name: bench-${{ matrix.language }}-${{ matrix.mode }}-${{ matrix.repetition }}-${{ github.run_id }}-${{ github.run_attempt }}
+  local-preparation:
+    needs: measurement-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: rust
+            path: rust-ledger
+          - language: typescript
+            path: ts-dbl
+    name: prepare-${{ matrix.language }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: demo
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nhestrompia/proofci
+          ref: ${{ env.PROOFCI_SHA }}
+          path: proofci-src
+          persist-credentials: false
+      - name: Measure prepare on a fresh hosted runner
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          cd proofci-src
+          PYTHONPATH=. python3 -m proofci prepare --repo "../demo/${{ matrix.path }}"             --setup none --image "${{ needs.measurement-image.outputs.image }}" --json > /tmp/prepare.json
+          elapsed=$(( $(date +%s) - start ))
+          python3 -c 'import json,sys; x=json.load(open("/tmp/prepare.json")); print(json.dumps({"wall_seconds_including_container_start": int(sys.argv[1]), "prepare_seconds_reported": x.get("seconds"), "bundle_bytes": x.get("bundle",{}).get("bytes"), "bundle_sha256": x.get("bundle",{}).get("sha256"), "export_bytes": x.get("export_bytes"), "unchanged": x.get("bundle",{}).get("unchanged")}, indent=2))' "$elapsed"
