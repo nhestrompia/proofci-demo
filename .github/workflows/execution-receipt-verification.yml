@@ -1,0 +1,42 @@
+name: Execution receipt cold verification measurement
+
+on:
+  push:
+    branches: [bench/v032-preinstalled-floor-20261207]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: ${{ matrix.case }} fixed receipt / sample ${{ matrix.sample }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [clean, failing]
+        sample: [1, 2, 3]
+    steps:
+      - name: Checkout benchmark branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Measure cold typed receipt verification
+        env:
+          CASE: ${{ matrix.case }}
+          SAMPLE: ${{ matrix.sample }}
+        run: |
+          python3 execution-receipts/hosted/measure_verification.py \
+            --case "$CASE" \
+            --sample "$SAMPLE" \
+            --demo-root "$GITHUB_WORKSPACE" \
+            --output measurement-evidence/measurement.json
+
+      - name: Upload measurement evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: execution-receipt-verification-${{ matrix.case }}-${{ matrix.sample }}-run${{ github.run_id }}
+          path: measurement-evidence/
+          if-no-files-found: error
