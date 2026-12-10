@@ -10,7 +10,7 @@ permissions:
   pull-requests: read
 
 env:
-  CONTROL_NAME: positive
+  CONTROL_NAME: negative
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   SOURCE_INDEX: sha256:e32e9d4555956b3f63c2c4b23aab3708ff5b4ffee1f9ce7a3d911509c117aad7
