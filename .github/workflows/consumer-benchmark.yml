@@ -1,18 +1,21 @@
 name: ProofCI pinned Uniswap benchmark
 on:
   push:
-    branches: [bench/real-project-ci-20261202]
+    branches: [bench/pr145-hosted-bigint-acceptance-20261212]
   workflow_dispatch:
+concurrency:
+  group: proofci-consumer-measure-20261212
+  cancel-in-progress: false
 permissions:
   contents: read
   packages: read
   pull-requests: read
 env:
-  PROOFCI_SHA: 9d25e4055192e8193e7109041fd9eeae19786d17
+  PROOFCI_SHA: d713a4cad8651e04fc8a13a70cc1608392b03904
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   COMMENT_HEAD: f4ee1811db2bf3c807910df309c9a157efe05b39
   COMPAT_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:f32a5681cadae16302b4c11ff4baa0b9c92651ed9ef80ba2c9f3c7af0d854922
-  CANDIDATE_IMAGE: proofci-candidate:9d25e40
+  CANDIDATE_IMAGE: proofci-candidate:d713a4cad8651e04fc8a13a70cc1608392b03904
 jobs:
   measure:
     name: ${{ matrix.case }} sample ${{ matrix.sample }}
@@ -24,9 +27,9 @@ jobs:
         include:
           - case: comment-only
             sample: 1
-          - case: comment-only
-            sample: 2
           - case: pricing-defect
+            sample: 1
+          - case: bigint-defect
             sample: 1
     steps:
       - name: Check out benchmark configuration
@@ -50,6 +53,30 @@ jobs:
           echo yes > proofci-clean
           git -C proofci-src log -1 --format='proofci %H %s'
 
+      - name: Set up the pinned Python runtime
+        uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Record the hosted runner environment
+        run: |
+          {
+            echo "runner_name=${RUNNER_NAME:-}"
+            echo "runner_os=${RUNNER_OS:-}"
+            echo "runner_arch=${RUNNER_ARCH:-}"
+            echo "runner_environment=${RUNNER_ENVIRONMENT:-}"
+            echo "image_version=${ImageVersion:-}"
+            uname -a
+            python3 -VV
+            python3 -m pip --version
+            command -v python3
+            node --version
+            git --version
+            printf 'cpus='; nproc
+            grep '^MemTotal' /proc/meminfo || true
+            docker version 2>&1 || true
+          } > runner-environment.txt 2>&1
+
       - name: Check out fixture base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,6 +84,7 @@ jobs:
           ref: ${{ env.FIXTURE_BASE }}
           path: bench-run/.proofci/base
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Check out comment-only candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,22 +93,31 @@ jobs:
           ref: ${{ env.COMMENT_HEAD }}
           path: bench-run/.proofci/head
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Build the candidate in-job
         env:
           CASE: ${{ matrix.case }}
         run: |
           set -euo pipefail
+          git -C bench-run/.proofci/base rev-parse HEAD > fixture-base-sha
+          git -C bench-run/.proofci/head rev-parse HEAD > comment-head-sha
           if [ "$CASE" = pricing-defect ]; then
             python3 benchmark-source/benchmarks/pinned-uniswap/plant_pricing_defect.py \
               bench-run/.proofci/head/benchmarks/uniswap/src/config/price.ts
+          elif [ "$CASE" = bigint-defect ]; then
+            python3 benchmark-source/benchmarks/pinned-uniswap/plant_bigint_defect.py \
+              bench-run/.proofci/head/benchmarks/uniswap/src/config/price.ts
+          fi
+          if [ "$CASE" != comment-only ]; then
             git -C bench-run/.proofci/head \
               -c user.name='ProofCI benchmark' \
               -c user.email='proofci-benchmark@localhost' \
-              commit -q -am 'Plant a pricing defect for the pinned verifier benchmark'
+              commit -q -am "Plant a ${CASE} for the pinned verifier benchmark"
             git -C bench-run/.proofci/head show --format=fuller --stat --patch HEAD > candidate.diff
           fi
           git -C bench-run/.proofci/head rev-parse HEAD > candidate-sha
+          git -C bench-run/.proofci/head rev-parse HEAD^ > candidate-parent 2>/dev/null || true
           echo "candidate $(cat candidate-sha)"
 
       - name: Log in to the toolchain registry
@@ -94,8 +131,10 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s)
-          docker pull -q "$COMPAT_IMAGE"
+          docker pull -q "$COMPAT_IMAGE" > image-pull.log 2>&1
           echo $(( $(date +%s) - start )) > image-pull.seconds
+          docker image inspect --format '{{.Id}}' "$COMPAT_IMAGE" > compat-image-id
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$COMPAT_IMAGE" > compat-image-digests
 
       - name: Build the pinned verifier candidate image
         run: |
@@ -105,10 +144,25 @@ jobs:
             -f proofci-src/toolchain/Release.Dockerfile \
             --build-arg BASE="$COMPAT_IMAGE" \
             -t "$CANDIDATE_IMAGE" \
-            proofci-src
+            proofci-src 2>&1 | tee image-build.log
           echo $(( $(date +%s) - start )) > image-build.seconds
           docker image inspect --format '{{.Id}}' "$CANDIDATE_IMAGE" > image-id
           docker image inspect --format 'image {{.Id}} size {{.Size}} bytes' "$CANDIDATE_IMAGE"
+
+      - name: Install the pinned public ProofCI CLI
+        run: |
+          set -euo pipefail
+          python3 -m pip install --no-cache-dir 'PyYAML==6.0.2' > pip-install.log 2>&1
+          python3 -m pip install --no-cache-dir --force-reinstall --no-deps ./proofci-src >> pip-install.log 2>&1
+          proofci --help > proofci-cli-help.txt
+          python3 -m pip show proofci PyYAML > proofci-cli-pip-show.txt
+          python3 -m pip freeze > proofci-cli-pip-freeze.txt
+          {
+            printf 'installed from proofci-src at %s\n' "$PROOFCI_SHA"
+            python3 -VV
+            printf 'proofci executable: '
+            command -v proofci
+          } > proofci-cli-provenance.txt
 
       - name: Allow nested sandboxes on this disposable runner
         run: sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -117,6 +171,10 @@ jobs:
         run: |
           set -uo pipefail
           start=$(date +%s)
+          rm -f equivalence-result.json capture-equivalence.log
+          bash benchmark-source/benchmarks/pinned-uniswap/capture_equivalence.sh \
+            "$CANDIDATE_IMAGE" "$PWD/equivalence-result.json" "$PWD/capture-equivalence.log" &
+          capture_pid=$!
           set +e
           (
             cd bench-run
@@ -136,6 +194,12 @@ jobs:
           ) > verifier.log 2>&1
           status=$?
           set -e
+          for _ in 1 2 3 4 5; do
+            [ -s equivalence-result.json ] && break
+            sleep 1
+          done
+          kill "$capture_pid" 2>/dev/null || true
+          wait "$capture_pid" 2>/dev/null || true
           echo "$status" > verify-status
           echo $(( $(date +%s) - start )) > verify-wall.seconds
           report=$(find bench-run/.proofci/out -name report.json -type f 2>/dev/null | head -1)
@@ -147,6 +211,14 @@ jobs:
           echo "verifier exit $status"
           exit 0
 
+      - name: Replay the bigint difference through the public CLI
+        if: always() && matrix.case == 'bigint-defect'
+        env:
+          BENCH_ROOT: ${{ github.workspace }}
+        run: |
+          python3 benchmark-source/benchmarks/pinned-uniswap/replay_public.py
+          exit 0
+
       - name: Analyze coverage and require the expected verdict
         if: always()
         env:
@@ -155,6 +227,44 @@ jobs:
           SAMPLE: ${{ matrix.sample }}
           IMAGE: ${{ env.CANDIDATE_IMAGE }}
         run: python3 benchmark-source/benchmarks/pinned-uniswap/analyze.py
+
+      - name: Seal the immutable evidence manifest
+        if: always()
+        env:
+          CASE: ${{ matrix.case }}
+          SAMPLE: ${{ matrix.sample }}
+        run: |
+          set -u
+          mkdir -p evidence-config
+          cp benchmark-source/.github/workflows/consumer-benchmark.yml evidence-config/consumer-benchmark.yml
+          cp benchmark-source/benchmarks/pinned-uniswap/*.py evidence-config/
+          cp benchmark-source/benchmarks/pinned-uniswap/capture_equivalence.sh evidence-config/
+          {
+            echo "schema 1"
+            echo "repository ${GITHUB_REPOSITORY:-}"
+            echo "run_id ${GITHUB_RUN_ID:-}"
+            echo "run_attempt ${GITHUB_RUN_ATTEMPT:-}"
+            echo "workflow_commit ${GITHUB_SHA:-}"
+            echo "case ${CASE:-}"
+            echo "sample ${SAMPLE:-}"
+            echo "proofci_sha ${PROOFCI_SHA:-}"
+            echo "fixture_base ${FIXTURE_BASE:-}"
+            echo "comment_head ${COMMENT_HEAD:-}"
+            echo "candidate_sha $(cat candidate-sha 2>/dev/null || echo missing)"
+            echo "compat_image ${COMPAT_IMAGE:-}"
+            echo "candidate_image ${CANDIDATE_IMAGE:-}"
+          } > evidence-pins.txt
+          for file in \
+            verifier.log verdict.json benchmark-report.json benchmark-summary.md \
+            candidate.diff candidate-sha candidate-parent fixture-base-sha comment-head-sha \
+            verify-status verify-wall.seconds image-pull.seconds image-build.seconds \
+            image-pull.log image-build.log image-id compat-image-id compat-image-digests proofci-clean \
+            runner-environment.txt equivalence-result.json capture-equivalence.log \
+            proofci-cli-help.txt proofci-cli-pip-show.txt proofci-cli-pip-freeze.txt \
+            proofci-cli-provenance.txt pip-install.log public-replay.json \
+            public-replay.stdout public-replay.stderr evidence-pins.txt evidence-config/*; do
+            [ ! -f "$file" ] || sha256sum "$file"
+          done > evidence-sha256.txt
 
       - name: Upload benchmark evidence
         if: always()
@@ -168,10 +278,31 @@ jobs:
             benchmark-summary.md
             candidate.diff
             candidate-sha
+            candidate-parent
+            fixture-base-sha
+            comment-head-sha
             verify-status
             verify-wall.seconds
             image-pull.seconds
             image-build.seconds
             image-id
+            image-pull.log
+            image-build.log
+            compat-image-id
+            compat-image-digests
             proofci-clean
+            runner-environment.txt
+            equivalence-result.json
+            capture-equivalence.log
+            proofci-cli-help.txt
+            proofci-cli-pip-show.txt
+            proofci-cli-pip-freeze.txt
+            proofci-cli-provenance.txt
+            pip-install.log
+            evidence-pins.txt
+            evidence-sha256.txt
+            evidence-config/
+            public-replay.json
+            public-replay.stdout
+            public-replay.stderr
           if-no-files-found: error
