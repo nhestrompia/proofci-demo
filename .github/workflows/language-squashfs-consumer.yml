@@ -1,0 +1,255 @@
+name: ProofCI language squashfs consumer experiment
+on:
+  push:
+    branches: [bench/cold-language-squashfs-positive, bench/cold-language-squashfs-negative]
+  workflow_dispatch:
+
+concurrency:
+  group: proofci-consumer-measure-20261212
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+  pull-requests: read
+
+env:
+  CONTROL_NAME: ${{ github.ref_name == 'bench/cold-language-squashfs-negative' && 'negative' || 'positive' }}
+  FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
+  SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
+  PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
+  PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
+  PROTOTYPE_ACTION: f2d2baec789b9f99c14e260a2e91e805525eefb2
+  ARTIFACT_BUILDER_COMMIT: f2d2baec789b9f99c14e260a2e91e805525eefb2
+  EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
+  EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
+
+jobs:
+  measure:
+    name: ${{ matrix.arch }} ${{ matrix.treatment }} ${{ matrix.case }} s${{ matrix.sample }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        arch: [amd64, arm64]
+        treatment: [production, prototype]
+        case: [ledger, uniswap]
+        sample: [1, 2, 3]
+    steps:
+      - name: Require a cold ProofCI image store
+        run: |
+          set -euo pipefail
+          mkdir -p squashfs-consumer-evidence
+          docker image ls --digests > squashfs-consumer-evidence/docker-images-before.txt 2>&1 || true
+          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
+            echo "::error::This runner is not cold for ProofCI."
+            exit 1
+          fi
+          {
+            echo "arch=${{ matrix.arch }}"
+            echo "case=${{ matrix.case }}"
+            echo "treatment=${{ matrix.treatment }}"
+            echo "sample=${{ matrix.sample }}"
+            echo "control=${CONTROL_NAME}"
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "runner_name=${{ runner.name }}"
+            echo "runner_os=${{ runner.os }}"
+            echo "runner_arch=${{ runner.arch }}"
+            echo "sha=${{ github.sha }}"
+            echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+            echo "started_epoch_ms=$(date +%s%3N)"
+          } > squashfs-consumer-evidence/context.env
+
+      - name: Resolve the immutable language-specific coordinates
+        id: coordinates
+        env:
+          MATRIX_ARCH: ${{ matrix.arch }}
+          MATRIX_CASE: ${{ matrix.case }}
+        run: |
+          set -euo pipefail
+          case "$MATRIX_CASE-$MATRIX_ARCH" in
+            ledger-amd64)
+              language=rust
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:14a9da5afa1c5bb634c3b345c5c4ce33a8e9d534c994c0db2a3a0b021fb223e2"
+              source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
+              ;;
+            ledger-arm64)
+              language=rust
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:34f2396e7054a51489671d2373d4bda6dbbeb98a2b14c43dbf44952cfe1133ac"
+              source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
+              ;;
+            uniswap-amd64)
+              language=typescript
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:0a34f5d62091b5bb40d92edc6438690208d0f556a6f06489cfe626f5e5b60af5"
+              source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
+              ;;
+            uniswap-arm64)
+              language=typescript
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:483d972e6b6a7228a0da5866730ea8323e2b43c10cc10c86db0a6cd143b8f2bf"
+              source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
+              ;;
+            *) echo "::error::unknown case/architecture"; exit 1 ;;
+          esac
+          {
+            echo "language=$language"
+            echo "artifact=$artifact"
+            echo "source_index=$source_index"
+            echo "source_image=$source_image"
+          } | tee squashfs-consumer-evidence/coordinates.env >> "$GITHUB_OUTPUT"
+
+      - name: Check out the disposable prototype implementation
+        if: matrix.treatment == 'prototype'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nhestrompia/proofci
+          ref: ${{ env.PROTOTYPE_ACTION }}
+          path: proofci-experiment
+          persist-credentials: false
+
+      - name: Verify, fetch, mount and smoke-test the squashfs toolchain
+        if: matrix.treatment == 'prototype'
+        id: prepare
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.coordinates.outputs.artifact }}
+          SOURCE_INDEX: ${{ steps.coordinates.outputs.source_index }}
+          SOURCE_IMAGE: ${{ steps.coordinates.outputs.source_image }}
+          MATRIX_ARCH: ${{ matrix.arch }}
+          LANGUAGE: ${{ steps.coordinates.outputs.language }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/proofci-squashfs-consumer"
+          echo "prepare_started_epoch_ms=$(date +%s%3N)" > squashfs-consumer-evidence/prepare-timing.env
+          python3 proofci-experiment/experimental/squashfs/prototype_ready.py \
+            --artifact "$ARTIFACT" \
+            --production-repository "$PRODUCTION_REPOSITORY" \
+            --source-commit "$SOURCE_COMMIT" \
+            --source-index "$SOURCE_INDEX" \
+            --source-image "$SOURCE_IMAGE" \
+            --arch "$MATRIX_ARCH" \
+            --language "$LANGUAGE" \
+            --work "$work" \
+            --out squashfs-consumer-evidence/prototype-ready.json \
+            --experiment-signer-workflow "$EXPERIMENT_SIGNER" \
+            --experiment-source-ref "$EXPERIMENT_REF" \
+            --experiment-source-digest "$ARTIFACT_BUILDER_COMMIT"
+          echo "prepare_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/prepare-timing.env
+          python3 - squashfs-consumer-evidence/prototype-ready.json "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import sys
+
+          report = json.load(open(sys.argv[1]))
+          state = report["state"]
+          with open(sys.argv[2], "a") as output:
+              output.write("image=" + state["image"] + "\n")
+              output.write("opt_mount=" + (state.get("opt_mount") or "") + "\n")
+          PY
+          cp squashfs-consumer-evidence/prototype-ready.json squashfs-consumer-evidence/prototype-ready-preserved.json
+
+      - name: Begin Action timing
+        run: echo "action_started_epoch_ms=$(date +%s%3N)" > squashfs-consumer-evidence/action-timing.env
+
+      - name: cold stock signed Action selection
+        id: cold-production
+        if: matrix.treatment == 'production'
+        continue-on-error: true
+        uses: nhestrompia/proofci@33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+
+      - name: cold squashfs Action check
+        id: cold-prototype
+        if: matrix.treatment == 'prototype'
+        continue-on-error: true
+        uses: nhestrompia/proofci@f2d2baec789b9f99c14e260a2e91e805525eefb2
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          image: ${{ steps.prepare.outputs.image }}
+          opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
+          artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+
+      - name: Preserve the Action verdict
+        if: always()
+        env:
+          PRODUCTION_REPORT: ${{ steps['cold-production'].outputs.report }}
+          PROTOTYPE_REPORT: ${{ steps['cold-prototype'].outputs.report }}
+          PRODUCTION_PASSED: ${{ steps['cold-production'].outputs.passed }}
+          PROTOTYPE_PASSED: ${{ steps['cold-prototype'].outputs.passed }}
+          TREATMENT: ${{ matrix.treatment }}
+        run: |
+          set -euo pipefail
+          echo "action_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/action-timing.env
+          if [ "$TREATMENT" = production ]; then
+            report="$PRODUCTION_REPORT"; passed="$PRODUCTION_PASSED"; outcome="${{ steps['cold-production'].outcome }}"
+          else
+            report="$PROTOTYPE_REPORT"; passed="$PROTOTYPE_PASSED"; outcome="${{ steps['cold-prototype'].outcome }}"
+          fi
+          echo "$report" > squashfs-consumer-evidence/report-path
+          echo "$passed" > squashfs-consumer-evidence/passed
+          echo "$outcome" > squashfs-consumer-evidence/step-outcome
+          echo "action_ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > squashfs-consumer-evidence/action-ended.env
+          if [ -n "$report" ] && [ -f "$report" ]; then
+            cp "$report" squashfs-consumer-evidence/report.json
+            summary="${report%/report.json}/summary.md"
+            [ ! -f "$summary" ] || cp "$summary" squashfs-consumer-evidence/summary.md
+          fi
+
+      - name: Clean up the measured runtime
+        if: always()
+        env:
+          TREATMENT: ${{ matrix.treatment }}
+        run: |
+          set -euo pipefail
+          start=$(date +%s%3N)
+          if [ "$TREATMENT" = prototype ] && [ -f "$RUNNER_TEMP/proofci-squashfs-consumer/state.json" ]; then
+            python3 proofci-experiment/experimental/squashfs/cleanup_mount.py \
+              --state "$RUNNER_TEMP/proofci-squashfs-consumer/state.json" \
+              --out squashfs-consumer-evidence/prototype-cleanup.json || true
+          fi
+          docker system prune -af >/dev/null 2>&1 || true
+          end=$(date +%s%3N)
+          {
+            echo "cleanup_started_epoch_ms=$start"
+            echo "cleanup_ended_epoch_ms=$end"
+            echo "cleanup_seconds=$((end - start))e-3"
+          } > squashfs-consumer-evidence/cleanup-timing.env
+          docker image ls --digests > squashfs-consumer-evidence/docker-images-after.txt 2>&1 || true
+          df -h > squashfs-consumer-evidence/df-after.txt
+          if [ "$TREATMENT" = prototype ] && mount | grep -F "$RUNNER_TEMP/proofci-squashfs-consumer"; then
+            echo "::error::a prototype squashfs mount survived cleanup"
+            exit 1
+          fi
+
+      - name: Require the expected verdict
+        if: always()
+        run: |
+          set -euo pipefail
+          outcome="$(cat squashfs-consumer-evidence/step-outcome)"
+          passed="$(cat squashfs-consumer-evidence/passed)"
+          if [ "$CONTROL_NAME" = negative ]; then
+            test "$outcome" = failure
+            test "$passed" = false
+          else
+            test "$outcome" = success
+            test "$passed" = true
+          fi
+
+      - name: Upload squashfs consumer evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: language-squashfs-consumer-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+          path: squashfs-consumer-evidence/
+          if-no-files-found: error
