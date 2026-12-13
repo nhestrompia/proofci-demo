@@ -34,8 +34,8 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: e00109d0fc4be9a50febcba7dc5c1e2747bd648a
-  PROTOTYPE_VERIFIER_ACTION: e00109d0fc4be9a50febcba7dc5c1e2747bd648a
+  PROTOTYPE_ACTION: f11a10b82af589f0ebfc262f1d3f901059944dc9
+  PROTOTYPE_VERIFIER_ACTION: f11a10b82af589f0ebfc262f1d3f901059944dc9
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
 
@@ -199,6 +199,7 @@ jobs:
             --experiment-signer-workflow "$EXPERIMENT_SIGNER" \
             --experiment-source-ref "$EXPERIMENT_REF" \
             --experiment-source-digest "${{ steps.coordinates.outputs.builder_commit }}" \
+            --trusted-root .github/proofci/trusted_root.jsonl \
             --warm-workers "$WARM_WORKERS" \
             --skip-smoke
           echo "prepare_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/prepare-timing.env
@@ -232,7 +233,7 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@e00109d0fc4be9a50febcba7dc5c1e2747bd648a
+        uses: nhestrompia/proofci@f11a10b82af589f0ebfc262f1d3f901059944dc9
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -247,7 +248,7 @@ jobs:
         id: cold-prototype-verifier
         if: matrix.treatment == 'prototype-verifier'
         continue-on-error: true
-        uses: nhestrompia/proofci@e00109d0fc4be9a50febcba7dc5c1e2747bd648a
+        uses: nhestrompia/proofci@f11a10b82af589f0ebfc262f1d3f901059944dc9
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
