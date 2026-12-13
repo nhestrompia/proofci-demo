@@ -3,6 +3,19 @@ on:
   push:
     branches: [bench/cold-language-squashfs-positive, bench/cold-language-squashfs-negative]
   workflow_dispatch:
+    inputs:
+      artifact_compressor:
+        description: squashfs artifact compressor to measure
+        required: true
+        default: lz4
+        type: choice
+        options: [lz4, zstd]
+      warm_workers:
+        description: background hot-file warming workers
+        required: true
+        default: "2"
+        type: choice
+        options: ["0", "2", "4"]
 
 concurrency:
   group: proofci-consumer-measure-20261212
@@ -15,13 +28,14 @@ permissions:
 
 env:
   CONTROL_NAME: ${{ github.ref_name == 'bench/cold-language-squashfs-negative' && 'negative' || 'positive' }}
+  ARTIFACT_COMPRESSOR: ${{ inputs.artifact_compressor || 'lz4' }}
+  WARM_WORKERS: ${{ inputs.warm_workers || '2' }}
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: e771ecd635264f8ec4ce448519fe9a480945c3a0
-  PROTOTYPE_VERIFIER_ACTION: e771ecd635264f8ec4ce448519fe9a480945c3a0
-  ARTIFACT_BUILDER_COMMIT: 45254e6409420b7388aa867ea504cf97e0f159cc
+  PROTOTYPE_ACTION: a7b7c9620beb182dafe68d273a6c75dc9615f10d
+  PROTOTYPE_VERIFIER_ACTION: a7b7c9620beb182dafe68d273a6c75dc9615f10d
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
 
@@ -59,6 +73,8 @@ jobs:
             echo "verifier_overlay=${{ matrix.treatment == 'prototype-verifier' && 'true' || 'false' }}"
             echo "sample=${{ matrix.sample }}"
             echo "control=${CONTROL_NAME}"
+            echo "artifact_compressor=${ARTIFACT_COMPRESSOR}"
+            echo "warm_workers=${WARM_WORKERS}"
             echo "run_id=${{ github.run_id }}"
             echo "run_attempt=${{ github.run_attempt }}"
             echo "runner_name=${{ runner.name }}"
@@ -76,38 +92,71 @@ jobs:
           MATRIX_CASE: ${{ matrix.case }}
         run: |
           set -euo pipefail
-          case "$MATRIX_CASE-$MATRIX_ARCH" in
-            ledger-amd64)
+          case "$MATRIX_CASE-$MATRIX_ARCH-$ARTIFACT_COMPRESSOR" in
+            ledger-amd64-lz4)
               language=rust
               artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:53049f5bede6418f4aed8961eaa7bec0c869a994edb30ac0953c29f4f4905934"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
+              builder_commit=45254e6409420b7388aa867ea504cf97e0f159cc
               ;;
-            ledger-arm64)
+            ledger-arm64-lz4)
               language=rust
               artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:9b5a85f9ff63007ce3087a947f27e14669e18ef012f2f3274f868ff82b1de5ef"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
+              builder_commit=45254e6409420b7388aa867ea504cf97e0f159cc
               ;;
-            uniswap-amd64)
+            uniswap-amd64-lz4)
               language=typescript
               artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:2cc7a31c44f23867e734b48b009a4a59dd348c9ca125710a42ff8d75f7015870"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
+              builder_commit=45254e6409420b7388aa867ea504cf97e0f159cc
               ;;
-            uniswap-arm64)
+            uniswap-arm64-lz4)
               language=typescript
               artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:7d11e638de4820656f83a78250ab44370e1bd71f86b48bdfb3dbdec6c72263dd"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
+              builder_commit=45254e6409420b7388aa867ea504cf97e0f159cc
               ;;
-            *) echo "::error::unknown case/architecture"; exit 1 ;;
+            ledger-amd64-zstd)
+              language=rust
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:14a9da5afa1c5bb634c3b345c5c4ce33a8e9d534c994c0db2a3a0b021fb223e2"
+              source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
+              builder_commit=f2d2baec789b9f99c14e260a2e91e805525eefb2
+              ;;
+            ledger-arm64-zstd)
+              language=rust
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:34f2396e7054a51489671d2373d4bda6dbbeb98a2b14c43dbf44952cfe1133ac"
+              source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
+              builder_commit=f2d2baec789b9f99c14e260a2e91e805525eefb2
+              ;;
+            uniswap-amd64-zstd)
+              language=typescript
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:0a34f5d62091b5bb40d92edc6438690208d0f556a6f06489cfe626f5e5b60af5"
+              source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
+              builder_commit=f2d2baec789b9f99c14e260a2e91e805525eefb2
+              ;;
+            uniswap-arm64-zstd)
+              language=typescript
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:483d972e6b6a7228a0da5866730ea8323e2b43c10cc10c86db0a6cd143b8f2bf"
+              source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
+              builder_commit=f2d2baec789b9f99c14e260a2e91e805525eefb2
+              ;;
+            *) echo "::error::unknown case/architecture/compressor"; exit 1 ;;
           esac
           {
             echo "language=$language"
             echo "artifact=$artifact"
             echo "source_index=$source_index"
             echo "source_image=$source_image"
+            echo "builder_commit=$builder_commit"
           } | tee squashfs-consumer-evidence/coordinates.env >> "$GITHUB_OUTPUT"
 
       - name: Check out the disposable prototype implementation
@@ -147,8 +196,8 @@ jobs:
             --out squashfs-consumer-evidence/prototype-ready.json \
             --experiment-signer-workflow "$EXPERIMENT_SIGNER" \
             --experiment-source-ref "$EXPERIMENT_REF" \
-            --experiment-source-digest "$ARTIFACT_BUILDER_COMMIT" \
-            --warm-workers 2 \
+            --experiment-source-digest "${{ steps.coordinates.outputs.builder_commit }}" \
+            --warm-workers "$WARM_WORKERS" \
             --skip-smoke
           echo "prepare_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/prepare-timing.env
           cp "$work/source-verification.json" squashfs-consumer-evidence/source-verification.json
@@ -175,13 +224,13 @@ jobs:
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
-          artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+          artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
       - name: cold squashfs Action check
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@e771ecd635264f8ec4ce448519fe9a480945c3a0
+        uses: nhestrompia/proofci@a7b7c9620beb182dafe68d273a6c75dc9615f10d
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -190,13 +239,13 @@ jobs:
           verified-source-image: ${{ steps.coordinates.outputs.source_image }}
           verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
-          artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+          artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
       - name: cold squashfs verifier-overlay Action check
         id: cold-prototype-verifier
         if: matrix.treatment == 'prototype-verifier'
         continue-on-error: true
-        uses: nhestrompia/proofci@e771ecd635264f8ec4ce448519fe9a480945c3a0
+        uses: nhestrompia/proofci@a7b7c9620beb182dafe68d273a6c75dc9615f10d
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -206,7 +255,7 @@ jobs:
           verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
           overlay-action-verifier: "true"
-          artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+          artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
       - name: Preserve the Action verdict
         if: always()
@@ -308,6 +357,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: language-squashfs-consumer-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+          name: language-squashfs-consumer-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
           path: squashfs-consumer-evidence/
           if-no-files-found: error
