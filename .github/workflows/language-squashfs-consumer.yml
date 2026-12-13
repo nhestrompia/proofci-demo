@@ -304,6 +304,9 @@ jobs:
             timing="${report%/report.json}/host-timing.json"
             [ ! -f "$timing" ] || cp "$timing" squashfs-consumer-evidence/host-timing.json
           fi
+          if [ "$TREATMENT" != production ] && [ -f "$RUNNER_TEMP/proofci-squashfs-consumer/warm-hot-files.json" ]; then
+            cp "$RUNNER_TEMP/proofci-squashfs-consumer/warm-hot-files.json" squashfs-consumer-evidence/warm-hot-files.json
+          fi
 
       - name: Clean up the measured runtime
         if: always()
