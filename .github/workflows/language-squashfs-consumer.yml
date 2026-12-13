@@ -16,6 +16,12 @@ on:
         default: "2"
         type: choice
         options: ["0", "2", "4"]
+      range_parts:
+        description: parallel ranges for each large squashfs blob
+        required: true
+        default: "12"
+        type: choice
+        options: ["12", "24", "32"]
 
 concurrency:
   group: proofci-consumer-measure-20261212
@@ -182,6 +188,7 @@ jobs:
           LANGUAGE: ${{ steps.coordinates.outputs.language }}
           PROOFCI_FAST_RUNNER_IMPORT: "1"
           PROOFCI_FAST_RUNNER_REPORT: squashfs-consumer-evidence/fast-runner-import.json
+          PROOFCI_OCI_RANGE_PARTS: ${{ inputs.range_parts || '12' }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/proofci-squashfs-consumer"
