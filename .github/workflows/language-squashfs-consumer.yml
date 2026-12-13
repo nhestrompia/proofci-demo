@@ -19,8 +19,8 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: 5fa2fe1d5ba9d9206beb8e254005b8fd3ac8d930
-  PROTOTYPE_VERIFIER_ACTION: 5fa2fe1d5ba9d9206beb8e254005b8fd3ac8d930
+  PROTOTYPE_ACTION: e771ecd635264f8ec4ce448519fe9a480945c3a0
+  PROTOTYPE_VERIFIER_ACTION: e771ecd635264f8ec4ce448519fe9a480945c3a0
   ARTIFACT_BUILDER_COMMIT: 45254e6409420b7388aa867ea504cf97e0f159cc
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
@@ -151,6 +151,7 @@ jobs:
             --warm-workers 2 \
             --skip-smoke
           echo "prepare_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/prepare-timing.env
+          cp "$work/source-verification.json" squashfs-consumer-evidence/source-verification.json
           python3 - squashfs-consumer-evidence/prototype-ready.json "$GITHUB_OUTPUT" <<'PY'
           import json
           import sys
@@ -180,12 +181,14 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@5fa2fe1d5ba9d9206beb8e254005b8fd3ac8d930
+        uses: nhestrompia/proofci@e771ecd635264f8ec4ce448519fe9a480945c3a0
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
           runner-image: ${{ steps.prepare.outputs.image }}
           verified-source-commit: ${{ env.SOURCE_COMMIT }}
+          verified-source-image: ${{ steps.coordinates.outputs.source_image }}
+          verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
           artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
@@ -193,12 +196,14 @@ jobs:
         id: cold-prototype-verifier
         if: matrix.treatment == 'prototype-verifier'
         continue-on-error: true
-        uses: nhestrompia/proofci@5fa2fe1d5ba9d9206beb8e254005b8fd3ac8d930
+        uses: nhestrompia/proofci@e771ecd635264f8ec4ce448519fe9a480945c3a0
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
           runner-image: ${{ steps.prepare.outputs.image }}
           verified-source-commit: ${{ env.SOURCE_COMMIT }}
+          verified-source-image: ${{ steps.coordinates.outputs.source_image }}
+          verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
           overlay-action-verifier: "true"
           artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
