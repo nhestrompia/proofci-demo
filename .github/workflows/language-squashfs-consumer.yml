@@ -20,6 +20,7 @@ env:
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PROTOTYPE_ACTION: 8023f9e4a9dba4f31d74ffbc57faa1623ba1d308
+  PROTOTYPE_VERIFIER_ACTION: 13b0cad76932cfb392b5bb32a60d55c5bae2d78e
   ARTIFACT_BUILDER_COMMIT: 45254e6409420b7388aa867ea504cf97e0f159cc
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
@@ -34,9 +35,12 @@ jobs:
       max-parallel: 4
       matrix:
         arch: [amd64, arm64]
-        treatment: [production, prototype]
+        treatment: [production, prototype, prototype-verifier]
         case: [ledger, uniswap]
         sample: [1, 2]
+        exclude:
+          - treatment: prototype-verifier
+            case: uniswap
     steps:
       - name: Require a cold ProofCI image store
         run: |
@@ -51,6 +55,8 @@ jobs:
             echo "arch=${{ matrix.arch }}"
             echo "case=${{ matrix.case }}"
             echo "treatment=${{ matrix.treatment }}"
+            echo "candidate_action_ref=${{ matrix.treatment == 'prototype-verifier' && env.PROTOTYPE_VERIFIER_ACTION || env.PROTOTYPE_ACTION }}"
+            echo "verifier_overlay=${{ matrix.treatment == 'prototype-verifier' && 'true' || 'false' }}"
             echo "sample=${{ matrix.sample }}"
             echo "control=${CONTROL_NAME}"
             echo "run_id=${{ github.run_id }}"
@@ -105,16 +111,16 @@ jobs:
           } | tee squashfs-consumer-evidence/coordinates.env >> "$GITHUB_OUTPUT"
 
       - name: Check out the disposable prototype implementation
-        if: matrix.treatment == 'prototype'
+        if: matrix.treatment != 'production'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nhestrompia/proofci
-          ref: ${{ env.PROTOTYPE_ACTION }}
+          ref: ${{ matrix.treatment == 'prototype-verifier' && env.PROTOTYPE_VERIFIER_ACTION || env.PROTOTYPE_ACTION }}
           path: proofci-experiment
           persist-credentials: false
 
       - name: Verify, fetch, mount and smoke-test the squashfs toolchain
-        if: matrix.treatment == 'prototype'
+        if: matrix.treatment != 'production'
         id: prepare
         env:
           GHCR_USER: ${{ github.actor }}
@@ -183,19 +189,37 @@ jobs:
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
           artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
+      - name: cold squashfs verifier-overlay Action check
+        id: cold-prototype-verifier
+        if: matrix.treatment == 'prototype-verifier'
+        continue-on-error: true
+        uses: nhestrompia/proofci@13b0cad76932cfb392b5bb32a60d55c5bae2d78e
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          runner-image: ${{ steps.prepare.outputs.image }}
+          verified-source-commit: ${{ env.SOURCE_COMMIT }}
+          opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
+          overlay-action-verifier: "true"
+          artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
+
       - name: Preserve the Action verdict
         if: always()
         env:
           PRODUCTION_REPORT: ${{ steps['cold-production'].outputs.report }}
           PROTOTYPE_REPORT: ${{ steps['cold-prototype'].outputs.report }}
+          PROTOTYPE_VERIFIER_REPORT: ${{ steps['cold-prototype-verifier'].outputs.report }}
           PRODUCTION_PASSED: ${{ steps['cold-production'].outputs.passed }}
           PROTOTYPE_PASSED: ${{ steps['cold-prototype'].outputs.passed }}
+          PROTOTYPE_VERIFIER_PASSED: ${{ steps['cold-prototype-verifier'].outputs.passed }}
           TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
           echo "action_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/action-timing.env
           if [ "$TREATMENT" = production ]; then
             report="$PRODUCTION_REPORT"; passed="$PRODUCTION_PASSED"; outcome="${{ steps['cold-production'].outcome }}"
+          elif [ "$TREATMENT" = prototype-verifier ]; then
+            report="$PROTOTYPE_VERIFIER_REPORT"; passed="$PROTOTYPE_VERIFIER_PASSED"; outcome="${{ steps['cold-prototype-verifier'].outcome }}"
           else
             report="$PROTOTYPE_REPORT"; passed="$PROTOTYPE_PASSED"; outcome="${{ steps['cold-prototype'].outcome }}"
           fi
@@ -216,7 +240,7 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s%3N)
-          if [ "$TREATMENT" = prototype ] && [ -f "$RUNNER_TEMP/proofci-squashfs-consumer/state.json" ]; then
+          if [ "$TREATMENT" != production ] && [ -f "$RUNNER_TEMP/proofci-squashfs-consumer/state.json" ]; then
             python3 proofci-experiment/experimental/squashfs/cleanup_mount.py \
               --state "$RUNNER_TEMP/proofci-squashfs-consumer/state.json" \
               --out squashfs-consumer-evidence/prototype-cleanup.json || true
@@ -229,7 +253,7 @@ jobs:
           } > squashfs-consumer-evidence/cleanup-timing.env
           docker image ls --digests > squashfs-consumer-evidence/docker-images-after.txt 2>&1 || true
           df -h > squashfs-consumer-evidence/df-after.txt
-          if [ "$TREATMENT" = prototype ] && mount | grep -F "$RUNNER_TEMP/proofci-squashfs-consumer"; then
+          if [ "$TREATMENT" != production ] && mount | grep -F "$RUNNER_TEMP/proofci-squashfs-consumer"; then
             echo "::error::a prototype squashfs mount survived cleanup"
             exit 1
           fi
