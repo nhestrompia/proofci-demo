@@ -308,6 +308,42 @@ jobs:
             cp "$RUNNER_TEMP/proofci-squashfs-consumer/warm-hot-files.json" squashfs-consumer-evidence/warm-hot-files.json
           fi
 
+      - name: Begin repeat warmed Action timing
+        if: matrix.treatment == 'prototype' && matrix.sample == 1
+        run: echo "repeat_started_epoch_ms=$(date +%s%3N)" > squashfs-consumer-evidence/repeat-action-timing.env
+
+      - name: repeat warmed squashfs Action check
+        id: repeat-prototype
+        if: matrix.treatment == 'prototype' && matrix.sample == 1
+        continue-on-error: true
+        uses: nhestrompia/proofci@9925a45a0467f15aa01dbb4b0d4b0dae38462b0c
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          runner-image: ${{ steps.prepare.outputs.image }}
+          verified-source-commit: ${{ env.SOURCE_COMMIT }}
+          verified-source-image: ${{ steps.coordinates.outputs.source_image }}
+          verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
+          opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
+          artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}-repeat
+
+      - name: Preserve the repeat Action verdict
+        if: matrix.treatment == 'prototype' && matrix.sample == 1
+        env:
+          REPEAT_REPORT: ${{ steps['repeat-prototype'].outputs.report }}
+          REPEAT_PASSED: ${{ steps['repeat-prototype'].outputs.passed }}
+        run: |
+          set -euo pipefail
+          echo "repeat_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/repeat-action-timing.env
+          echo "$REPEAT_REPORT" > squashfs-consumer-evidence/repeat-report-path
+          echo "$REPEAT_PASSED" > squashfs-consumer-evidence/repeat-passed
+          echo "${{ steps['repeat-prototype'].outcome }}" > squashfs-consumer-evidence/repeat-step-outcome
+          if [ -n "$REPEAT_REPORT" ] && [ -f "$REPEAT_REPORT" ]; then
+            cp "$REPEAT_REPORT" squashfs-consumer-evidence/repeat-report.json
+            timing="${REPEAT_REPORT%/report.json}/host-timing.json"
+            [ ! -f "$timing" ] || cp "$timing" squashfs-consumer-evidence/repeat-host-timing.json
+          fi
+
       - name: Clean up the measured runtime
         if: always()
         env:
@@ -339,6 +375,7 @@ jobs:
           EXPECTED_SOURCE_IMAGE: ${{ steps.coordinates.outputs.source_image }}
           EXPECTED_SOURCE_INDEX: ${{ steps.coordinates.outputs.source_index }}
           TREATMENT: ${{ matrix.treatment }}
+          MATRIX_SAMPLE: ${{ matrix.sample }}
         run: |
           set -euo pipefail
           outcome="$(cat squashfs-consumer-evidence/step-outcome)"
@@ -353,23 +390,33 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          from pathlib import Path
 
-          with open("squashfs-consumer-evidence/report.json") as handle:
-              report = json.load(handle)
-          replay = report.get("replay_context") or {}
+          def assert_verified(report_path):
+              with open(report_path) as handle:
+                  report = json.load(handle)
+              replay = report.get("replay_context") or {}
+              expected_index = os.environ["EXPECTED_SOURCE_INDEX"]
+              assert replay.get("image") == "ghcr.io/nhestrompia/proofci-toolchain@" + expected_index, (
+                  replay.get("image"), expected_index)
+              assert replay.get("image_provenance") == "verified", replay.get("image_provenance")
+              assert replay.get("image_provenance") != "override"
+
           treatment = os.environ["TREATMENT"]
           expected_image = os.environ["EXPECTED_SOURCE_IMAGE"]
           expected_index = os.environ["EXPECTED_SOURCE_INDEX"]
-          expected_provenance = "verified"
-          assert replay.get("image") == "ghcr.io/nhestrompia/proofci-toolchain@" + expected_index, (
-              replay.get("image"), expected_index)
-          assert replay.get("image_provenance") == expected_provenance, replay.get("image_provenance")
-          assert replay.get("image_provenance") != "override"
+          assert_verified("squashfs-consumer-evidence/report.json")
           if treatment != "production":
               with open("squashfs-consumer-evidence/prototype-ready.json") as handle:
                   ready = json.load(handle)
               assert ready.get("source_image") == expected_image, (ready.get("source_image"), expected_image)
               assert ready.get("source_index") == expected_index, (ready.get("source_index"), expected_index)
+          if treatment == "prototype" and os.environ.get("MATRIX_SAMPLE") == "1":
+              assert Path("squashfs-consumer-evidence/repeat-step-outcome").read_text().strip() == "success"
+              assert Path("squashfs-consumer-evidence/repeat-passed").read_text().strip() == "true"
+              assert_verified("squashfs-consumer-evidence/repeat-report.json")
+              repeat_timing = json.loads(Path("squashfs-consumer-evidence/repeat-host-timing.json").read_text())
+              assert repeat_timing["fetch_check_seconds"] > 0, repeat_timing
           PY
 
       - name: Upload squashfs consumer evidence
