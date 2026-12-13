@@ -20,7 +20,7 @@ env:
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PROTOTYPE_ACTION: 490f7784767dad3b0eb103dda793021cc37dc904
-  ARTIFACT_BUILDER_COMMIT: f2d2baec789b9f99c14e260a2e91e805525eefb2
+  ARTIFACT_BUILDER_COMMIT: 692d4e12abc73a95ae215204226632851505ca8f
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
 
@@ -73,25 +73,25 @@ jobs:
           case "$MATRIX_CASE-$MATRIX_ARCH" in
             ledger-amd64)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:14a9da5afa1c5bb634c3b345c5c4ce33a8e9d534c994c0db2a3a0b021fb223e2"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:ccfc15c1f2fbb409c63e4a81c98837bc050d1c7b80aef49650aea3b83d2ff3e3"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
               ;;
             ledger-arm64)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:34f2396e7054a51489671d2373d4bda6dbbeb98a2b14c43dbf44952cfe1133ac"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:a5052518fb63f3c3937556f9abf5b1322a37dcee4d36438dda6a122b75797d79"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
               ;;
             uniswap-amd64)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:0a34f5d62091b5bb40d92edc6438690208d0f556a6f06489cfe626f5e5b60af5"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:933a309fe6719822bf26b839f2a53f5678415d5251eacf39c02fef177303c302"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
               ;;
             uniswap-arm64)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:483d972e6b6a7228a0da5866730ea8323e2b43c10cc10c86db0a6cd143b8f2bf"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:549718635f6fba4c61ca6e901f98310f26fe9d31cdf1ea41907f9fd37aab3bb0"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
               ;;
