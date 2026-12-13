@@ -19,7 +19,7 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: 490f7784767dad3b0eb103dda793021cc37dc904
+  PROTOTYPE_ACTION: fcf4cabd71380238b7ce556966058be95e985d94
   ARTIFACT_BUILDER_COMMIT: 692d4e12abc73a95ae215204226632851505ca8f
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
