@@ -40,8 +40,8 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: 9925a45a0467f15aa01dbb4b0d4b0dae38462b0c
-  PROTOTYPE_VERIFIER_ACTION: 9925a45a0467f15aa01dbb4b0d4b0dae38462b0c
+  PROTOTYPE_ACTION: d3bd3a13c9bf3c1ffe1b8647de3bc4d262fa6f3f
+  PROTOTYPE_VERIFIER_ACTION: d3bd3a13c9bf3c1ffe1b8647de3bc4d262fa6f3f
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
 
@@ -246,7 +246,7 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@9925a45a0467f15aa01dbb4b0d4b0dae38462b0c
+        uses: nhestrompia/proofci@d3bd3a13c9bf3c1ffe1b8647de3bc4d262fa6f3f
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -261,7 +261,7 @@ jobs:
         id: cold-prototype-verifier
         if: matrix.treatment == 'prototype-verifier'
         continue-on-error: true
-        uses: nhestrompia/proofci@9925a45a0467f15aa01dbb4b0d4b0dae38462b0c
+        uses: nhestrompia/proofci@d3bd3a13c9bf3c1ffe1b8647de3bc4d262fa6f3f
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -316,7 +316,7 @@ jobs:
         id: repeat-prototype
         if: matrix.treatment == 'prototype' && matrix.sample == 1
         continue-on-error: true
-        uses: nhestrompia/proofci@9925a45a0467f15aa01dbb4b0d4b0dae38462b0c
+        uses: nhestrompia/proofci@d3bd3a13c9bf3c1ffe1b8647de3bc4d262fa6f3f
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
