@@ -19,7 +19,7 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: 45254e6409420b7388aa867ea504cf97e0f159cc
+  PROTOTYPE_ACTION: 8023f9e4a9dba4f31d74ffbc57faa1623ba1d308
   ARTIFACT_BUILDER_COMMIT: 45254e6409420b7388aa867ea504cf97e0f159cc
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
@@ -174,11 +174,12 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@45254e6409420b7388aa867ea504cf97e0f159cc
+        uses: nhestrompia/proofci@8023f9e4a9dba4f31d74ffbc57faa1623ba1d308
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
-          image: ${{ steps.prepare.outputs.image }}
+          runner-image: ${{ steps.prepare.outputs.image }}
+          verified-source-commit: ${{ env.SOURCE_COMMIT }}
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
           artifact-name: proofci-report-language-squashfs-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
@@ -235,6 +236,9 @@ jobs:
 
       - name: Require the expected verdict
         if: always()
+        env:
+          EXPECTED_SOURCE_IMAGE: ${{ steps.coordinates.outputs.source_image }}
+          TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
           outcome="$(cat squashfs-consumer-evidence/step-outcome)"
@@ -246,6 +250,20 @@ jobs:
             test "$outcome" = success
             test "$passed" = true
           fi
+          python3 - <<'PY'
+          import json
+          import os
+
+          with open("squashfs-consumer-evidence/report.json") as handle:
+              report = json.load(handle)
+          replay = report.get("replay_context") or {}
+          treatment = os.environ["TREATMENT"]
+          expected_image = os.environ["EXPECTED_SOURCE_IMAGE"]
+          expected_provenance = "verified" if treatment == "production" else "experimental-runner-verified-source"
+          assert replay.get("image") == expected_image, (replay.get("image"), expected_image)
+          assert replay.get("image_provenance") == expected_provenance, replay.get("image_provenance")
+          assert replay.get("image_provenance") != "override"
+          PY
 
       - name: Upload squashfs consumer evidence
         if: always()
