@@ -19,7 +19,7 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: f2d2baec789b9f99c14e260a2e91e805525eefb2
+  PROTOTYPE_ACTION: be403e2f6726871bcc569507a17dbb0dc49bff0a
   ARTIFACT_BUILDER_COMMIT: f2d2baec789b9f99c14e260a2e91e805525eefb2
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
@@ -34,9 +34,9 @@ jobs:
       max-parallel: 2
       matrix:
         arch: [amd64, arm64]
-        treatment: [production, prototype]
+        treatment: [prototype]
         case: [ledger, uniswap]
-        sample: [1, 2, 3]
+        sample: [1, 2]
     steps:
       - name: Require a cold ProofCI image store
         run: |
@@ -172,7 +172,7 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@f2d2baec789b9f99c14e260a2e91e805525eefb2
+        uses: nhestrompia/proofci@be403e2f6726871bcc569507a17dbb0dc49bff0a
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
