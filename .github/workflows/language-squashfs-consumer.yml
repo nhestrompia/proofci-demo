@@ -40,8 +40,8 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: 03a94aa33723f485b28c912b415b6f3fddad6329
-  PROTOTYPE_VERIFIER_ACTION: 03a94aa33723f485b28c912b415b6f3fddad6329
+  PROTOTYPE_ACTION: 2410891ef2b5ed058d1bd3e68e09067aed95b542
+  PROTOTYPE_VERIFIER_ACTION: 2410891ef2b5ed058d1bd3e68e09067aed95b542
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
 
@@ -136,31 +136,31 @@ jobs:
               ;;
             ledger-amd64-zstd)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:f6b668667388b9f5f7c5bfab4a116efa32908bef6e649208a8c3c8f1309ada7b"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:6855f1898ba7280cfac3eb3544788c488708dc8dff81899613daf34153bfb526"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
-              builder_commit=a4d24f6e7c9a12111ce9fb99705d054330b8eb07
+              builder_commit=2544deb8d130d3e1e76e4ac5a8dc0cc0cac3b1f1
               ;;
             ledger-arm64-zstd)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:dfc111edc737f6e9c1cb35c75e388d54ab07dd63befbe94c906ab8f302cfb715"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:665e47fdbe384bba6d6e512eb4da5ff8caa30c4c929639fc72969cb9234498ae"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
-              builder_commit=a4d24f6e7c9a12111ce9fb99705d054330b8eb07
+              builder_commit=2544deb8d130d3e1e76e4ac5a8dc0cc0cac3b1f1
               ;;
             uniswap-amd64-zstd)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:6bb5c32f50d3067e10147b4ec89ff32bf29f0073ddf8ce769724f0306e0e311e"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:5e09a74f3b0c40a9f0f575bb2dae0098540324fcefcfe82cb609d6337a102fa3"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
-              builder_commit=a4d24f6e7c9a12111ce9fb99705d054330b8eb07
+              builder_commit=2544deb8d130d3e1e76e4ac5a8dc0cc0cac3b1f1
               ;;
             uniswap-arm64-zstd)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:e4b536237f4ac1ecd761f10c7c861bbfbb6ef33015248b38d7daed7f004e0819"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:872a0556a9b823ae21eee274ed904693e0ab1aa01a09c1a27b70ba8da43dd82d"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
-              builder_commit=a4d24f6e7c9a12111ce9fb99705d054330b8eb07
+              builder_commit=2544deb8d130d3e1e76e4ac5a8dc0cc0cac3b1f1
               ;;
             *) echo "::error::unknown case/architecture/compressor"; exit 1 ;;
           esac
@@ -227,6 +227,7 @@ jobs:
           with open(sys.argv[2], "a") as output:
               output.write("image=" + state["image"] + "\n")
               output.write("opt_mount=" + (state.get("opt_mount") or "") + "\n")
+              output.write("runner_mount=" + (state.get("runner_mount") or "") + "\n")
           PY
           cp squashfs-consumer-evidence/prototype-ready.json squashfs-consumer-evidence/prototype-ready-preserved.json
 
@@ -247,7 +248,7 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@03a94aa33723f485b28c912b415b6f3fddad6329
+        uses: nhestrompia/proofci@2410891ef2b5ed058d1bd3e68e09067aed95b542
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -256,13 +257,14 @@ jobs:
           verified-source-image: ${{ steps.coordinates.outputs.source_image }}
           verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
+          runner-host-mount: ${{ steps.prepare.outputs.runner_mount }}
           artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
       - name: cold squashfs verifier-overlay Action check
         id: cold-prototype-verifier
         if: matrix.treatment == 'prototype-verifier'
         continue-on-error: true
-        uses: nhestrompia/proofci@03a94aa33723f485b28c912b415b6f3fddad6329
+        uses: nhestrompia/proofci@2410891ef2b5ed058d1bd3e68e09067aed95b542
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -271,6 +273,7 @@ jobs:
           verified-source-image: ${{ steps.coordinates.outputs.source_image }}
           verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
+          runner-host-mount: ${{ steps.prepare.outputs.runner_mount }}
           overlay-action-verifier: "true"
           artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
@@ -317,7 +320,7 @@ jobs:
         id: repeat-prototype
         if: matrix.treatment == 'prototype' && matrix.sample == 1
         continue-on-error: true
-        uses: nhestrompia/proofci@03a94aa33723f485b28c912b415b6f3fddad6329
+        uses: nhestrompia/proofci@2410891ef2b5ed058d1bd3e68e09067aed95b542
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -326,6 +329,7 @@ jobs:
           verified-source-image: ${{ steps.coordinates.outputs.source_image }}
           verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
+          runner-host-mount: ${{ steps.prepare.outputs.runner_mount }}
           artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}-repeat
 
       - name: Preserve the repeat Action verdict
