@@ -34,8 +34,8 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: a7b7c9620beb182dafe68d273a6c75dc9615f10d
-  PROTOTYPE_VERIFIER_ACTION: a7b7c9620beb182dafe68d273a6c75dc9615f10d
+  PROTOTYPE_ACTION: 9d9a3c8d026f91437df7d1f908fe1170f1368b18
+  PROTOTYPE_VERIFIER_ACTION: 9d9a3c8d026f91437df7d1f908fe1170f1368b18
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
 
@@ -95,31 +95,31 @@ jobs:
           case "$MATRIX_CASE-$MATRIX_ARCH-$ARTIFACT_COMPRESSOR" in
             ledger-amd64-lz4)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:53049f5bede6418f4aed8961eaa7bec0c869a994edb30ac0953c29f4f4905934"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:7e28b45bbc54e9d77871841e167be3c078227c6ac8f2d317286154e46bd3721f"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
-              builder_commit=45254e6409420b7388aa867ea504cf97e0f159cc
+              builder_commit=a7b7c9620beb182dafe68d273a6c75dc9615f10d
               ;;
             ledger-arm64-lz4)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:9b5a85f9ff63007ce3087a947f27e14669e18ef012f2f3274f868ff82b1de5ef"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b4af2821faeb27cd318ba9084caf013c6e8271ee4a3c3218d8e2f88155bac14"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
-              builder_commit=45254e6409420b7388aa867ea504cf97e0f159cc
+              builder_commit=a7b7c9620beb182dafe68d273a6c75dc9615f10d
               ;;
             uniswap-amd64-lz4)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:2cc7a31c44f23867e734b48b009a4a59dd348c9ca125710a42ff8d75f7015870"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:3dba033a61a449499d71b712b321d38f19219a6532592b009065d6fff9a7af63"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
-              builder_commit=45254e6409420b7388aa867ea504cf97e0f159cc
+              builder_commit=a7b7c9620beb182dafe68d273a6c75dc9615f10d
               ;;
             uniswap-arm64-lz4)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:7d11e638de4820656f83a78250ab44370e1bd71f86b48bdfb3dbdec6c72263dd"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:91d329706e066ff06c2628680f3eb9ba9f5dc6862299e127ccf4ac4d3b6cf9cf"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
-              builder_commit=45254e6409420b7388aa867ea504cf97e0f159cc
+              builder_commit=a7b7c9620beb182dafe68d273a6c75dc9615f10d
               ;;
             ledger-amd64-zstd)
               language=rust
@@ -230,7 +230,7 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@a7b7c9620beb182dafe68d273a6c75dc9615f10d
+        uses: nhestrompia/proofci@9d9a3c8d026f91437df7d1f908fe1170f1368b18
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -245,7 +245,7 @@ jobs:
         id: cold-prototype-verifier
         if: matrix.treatment == 'prototype-verifier'
         continue-on-error: true
-        uses: nhestrompia/proofci@a7b7c9620beb182dafe68d273a6c75dc9615f10d
+        uses: nhestrompia/proofci@9d9a3c8d026f91437df7d1f908fe1170f1368b18
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
