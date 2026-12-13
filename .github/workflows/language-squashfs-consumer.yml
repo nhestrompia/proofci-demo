@@ -19,7 +19,7 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: be403e2f6726871bcc569507a17dbb0dc49bff0a
+  PROTOTYPE_ACTION: 41c39ecbefcd251b7ee5fb6fbe09d551bee6a5e9
   ARTIFACT_BUILDER_COMMIT: f2d2baec789b9f99c14e260a2e91e805525eefb2
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
@@ -141,7 +141,8 @@ jobs:
             --out squashfs-consumer-evidence/prototype-ready.json \
             --experiment-signer-workflow "$EXPERIMENT_SIGNER" \
             --experiment-source-ref "$EXPERIMENT_REF" \
-            --experiment-source-digest "$ARTIFACT_BUILDER_COMMIT"
+            --experiment-source-digest "$ARTIFACT_BUILDER_COMMIT" \
+            --warm-workers 0
           echo "prepare_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/prepare-timing.env
           python3 - squashfs-consumer-evidence/prototype-ready.json "$GITHUB_OUTPUT" <<'PY'
           import json
