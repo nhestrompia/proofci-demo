@@ -91,6 +91,11 @@ jobs:
             echo "started_epoch_ms=$(date +%s%3N)"
           } > squashfs-consumer-evidence/context.env
 
+      - name: Check out the trusted measurement harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Resolve the immutable language-specific coordinates
         id: coordinates
         env:
