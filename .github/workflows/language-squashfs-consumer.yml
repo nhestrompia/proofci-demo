@@ -40,8 +40,8 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: 4c35a7af1b5aee077cbb6a4c8fbab5502e18e3ed
-  PROTOTYPE_VERIFIER_ACTION: 4c35a7af1b5aee077cbb6a4c8fbab5502e18e3ed
+  PROTOTYPE_ACTION: e3c521bb2936a17649ca1725983781d3b67bc46e
+  PROTOTYPE_VERIFIER_ACTION: e3c521bb2936a17649ca1725983781d3b67bc46e
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
 
@@ -67,6 +67,7 @@ jobs:
           set -euo pipefail
           mkdir -p squashfs-consumer-evidence
           docker image ls --digests > squashfs-consumer-evidence/docker-images-before.txt 2>&1 || true
+          free -m > squashfs-consumer-evidence/memory-before.txt 2>&1 || true
           if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
             echo "::error::This runner is not cold for ProofCI."
             exit 1
@@ -135,31 +136,31 @@ jobs:
               ;;
             ledger-amd64-zstd)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:f2661ad86bcd6deccbb5173051bd7af90be9233a3869d3eec962097f349a6d6f"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:f6b668667388b9f5f7c5bfab4a116efa32908bef6e649208a8c3c8f1309ada7b"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
-              builder_commit=ef797dfb80254ecb2592584e0f016fb11d0d3de2
+              builder_commit=a4d24f6e7c9a12111ce9fb99705d054330b8eb07
               ;;
             ledger-arm64-zstd)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:846e6072cad42d722e073fa4345b9a641670abe4720f594ac33df5d691e46ed6"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:dfc111edc737f6e9c1cb35c75e388d54ab07dd63befbe94c906ab8f302cfb715"
               source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
-              builder_commit=ef797dfb80254ecb2592584e0f016fb11d0d3de2
+              builder_commit=a4d24f6e7c9a12111ce9fb99705d054330b8eb07
               ;;
             uniswap-amd64-zstd)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:86e2377b3e4f696ba09783694e2228f12a60ac3b0074b48455f33c906a07b578"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:6bb5c32f50d3067e10147b4ec89ff32bf29f0073ddf8ce769724f0306e0e311e"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
-              builder_commit=ef797dfb80254ecb2592584e0f016fb11d0d3de2
+              builder_commit=a4d24f6e7c9a12111ce9fb99705d054330b8eb07
               ;;
             uniswap-arm64-zstd)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:5ad2d9ddb4ed5168d694f13808afa8d207277766f668ee79764afa3009f2d995"
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:e4b536237f4ac1ecd761f10c7c861bbfbb6ef33015248b38d7daed7f004e0819"
               source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
               source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
-              builder_commit=ef797dfb80254ecb2592584e0f016fb11d0d3de2
+              builder_commit=a4d24f6e7c9a12111ce9fb99705d054330b8eb07
               ;;
             *) echo "::error::unknown case/architecture/compressor"; exit 1 ;;
           esac
@@ -246,7 +247,7 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@4c35a7af1b5aee077cbb6a4c8fbab5502e18e3ed
+        uses: nhestrompia/proofci@e3c521bb2936a17649ca1725983781d3b67bc46e
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -261,7 +262,7 @@ jobs:
         id: cold-prototype-verifier
         if: matrix.treatment == 'prototype-verifier'
         continue-on-error: true
-        uses: nhestrompia/proofci@4c35a7af1b5aee077cbb6a4c8fbab5502e18e3ed
+        uses: nhestrompia/proofci@e3c521bb2936a17649ca1725983781d3b67bc46e
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -316,7 +317,7 @@ jobs:
         id: repeat-prototype
         if: matrix.treatment == 'prototype' && matrix.sample == 1
         continue-on-error: true
-        uses: nhestrompia/proofci@4c35a7af1b5aee077cbb6a4c8fbab5502e18e3ed
+        uses: nhestrompia/proofci@e3c521bb2936a17649ca1725983781d3b67bc46e
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -364,6 +365,7 @@ jobs:
           } > squashfs-consumer-evidence/cleanup-timing.env
           docker image ls --digests > squashfs-consumer-evidence/docker-images-after.txt 2>&1 || true
           df -h > squashfs-consumer-evidence/df-after.txt
+          free -m > squashfs-consumer-evidence/memory-after.txt 2>&1 || true
           if [ "$TREATMENT" != production ] && mount | grep -F "$RUNNER_TEMP/proofci-squashfs-consumer"; then
             echo "::error::a prototype squashfs mount survived cleanup"
             exit 1
