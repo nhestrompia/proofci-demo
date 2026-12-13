@@ -1,33 +1,41 @@
-name: ProofCI parallel OCI retrieval smoke
+name: ProofCI same-image consumer benchmark
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
   packages: read
   pull-requests: read
+
 env:
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
   V031_SHA: 20a508963653ecd9027119b6bd82e2e2fff553ae
-  CANDIDATE_SHA: 2a9f58034a2ab952cc2ff8224f01e7465de7b478
-  RUST_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:624baa93e1396e49b4fd6647cd0a674b3a8ec5f10a59ca9b3ad59e416e48d881
-  TS_IMAGE: ghcr.io/nhestrompia/proofci-toolchain@sha256:53211594aed3d94793010beddf3864e5bfc56b5b6038280534d4d8eedabb2515
+  CANDIDATE_SHA: ce60d3f02136a11a0e2db63bf0be826a2bdfaadd
+  IMAGE_REPO: ghcr.io/nhestrompia/proofci-toolchain
+
 jobs:
   measure:
-    name: ${{ matrix.treatment }} ${{ matrix.case }} smoke
+    name: ${{ matrix.treatment }} ${{ matrix.case }} same-image
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         treatment: [v031, candidate]
         case: [ledger, uniswap]
     steps:
+      - name: Check out the benchmark harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Require a cold ProofCI image store
         run: |
           set -euo pipefail
           mkdir -p action-timing-evidence
           docker image ls --digests > action-timing-evidence/docker-images-before.txt 2>&1 || true
-          if docker image ls --format '{{.Repository}}' | grep -q '^ghcr.io/nhestrompia/proofci-toolchain$'; then
+          if grep -q 'ghcr.io/nhestrompia/proofci-toolchain' action-timing-evidence/docker-images-before.txt; then
             echo "::error::This runner is not cold for ProofCI."
             exit 1
           fi
@@ -43,8 +51,50 @@ jobs:
             echo "sha=${{ github.sha }}"
             echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
           } > action-timing-evidence/context.env
+          cp .github/workflows/consumer-benchmark.yml action-timing-evidence/workflow.yml
 
-      - name: cold v0.3.1 production check
+      - name: Resolve and attest the released v0.3.1 image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "${{ matrix.case }}" in
+            ledger) variant=rust ;;
+            uniswap) variant=typescript ;;
+            *) echo "::error::Unknown benchmark case."; exit 1 ;;
+          esac
+          tag="$V031_SHA-$variant"
+          digest=$(docker buildx imagetools inspect "$IMAGE_REPO:$tag" --format '{{json .Manifest}}' 2>/dev/null \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
+          gh attestation verify "oci://$IMAGE_REPO@$digest" \
+            --repo nhestrompia/proofci \
+            --signer-workflow nhestrompia/proofci/.github/workflows/ci.yml \
+            --source-ref refs/heads/main \
+            --source-digest "$V031_SHA" > action-timing-evidence/attestation.txt
+          image="$IMAGE_REPO@$digest"
+          {
+            echo "variant=$variant"
+            echo "tag=$tag"
+            echo "digest=$digest"
+            echo "image=$image"
+          } > action-timing-evidence/expected-image.env
+          echo "$image" > action-timing-evidence/expected-image.ref
+
+      - name: Start the Docker event recorder
+        run: |
+          set -euo pipefail
+          : > action-timing-evidence/docker-events.jsonl
+          nohup docker events --since 1m --format '{{json .}}' \
+            >> action-timing-evidence/docker-events.jsonl \
+            2> action-timing-evidence/docker-events.err &
+          echo $! > action-timing-evidence/docker-events.pid
+          sleep 1
+          kill -0 "$(cat action-timing-evidence/docker-events.pid)"
+
+      - name: Record the cold invocation start
+        run: echo "cold_started_ms=$(date +%s%3N)" >> action-timing-evidence/timing.env
+
+      - name: cold v0.3.1 production host
         id: cold-v031
         if: matrix.treatment == 'v031'
         continue-on-error: true
@@ -52,57 +102,163 @@ jobs:
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
-          artifact-name: proofci-report-smoke-${{ matrix.treatment }}-${{ matrix.case }}-r${{ github.run_attempt }}
+          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-cold-r${{ github.run_attempt }}
 
-      - name: cold candidate accelerated transport check
+      - name: cold candidate host, released v0.3.1 image
         id: cold-candidate
         if: matrix.treatment == 'candidate'
         continue-on-error: true
-        uses: nhestrompia/proofci@2a9f58034a2ab952cc2ff8224f01e7465de7b478
+        uses: nhestrompia/proofci@ce60d3f02136a11a0e2db63bf0be826a2bdfaadd
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
-          image: ${{ matrix.case == 'ledger' && env.RUST_IMAGE || env.TS_IMAGE }}
-          artifact-name: proofci-report-smoke-${{ matrix.treatment }}-${{ matrix.case }}-r${{ github.run_attempt }}
+          image-source: ${{ env.V031_SHA }}
+          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-cold-r${{ github.run_attempt }}
 
-      - name: Preserve evidence
+      - name: Record the cold invocation end
+        if: always()
+        run: |
+          echo "cold_finished_ms=$(date +%s%3N)" >> action-timing-evidence/timing.env
+          expected=$(cat action-timing-evidence/expected-image.ref)
+          docker image inspect "$expected" --format '{{.Id}}' > action-timing-evidence/image-id-after-cold
+          docker image ls --digests > action-timing-evidence/docker-images-after-cold.txt 2>&1 || true
+
+      - name: Record the repeat invocation start
+        if: always()
+        run: echo "repeat_started_ms=$(date +%s%3N)" >> action-timing-evidence/timing.env
+
+      - name: repeat v0.3.1 production host
+        id: repeat-v031
+        if: always() && matrix.treatment == 'v031'
+        continue-on-error: true
+        uses: nhestrompia/proofci@20a508963653ecd9027119b6bd82e2e2fff553ae
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-repeat-r${{ github.run_attempt }}
+
+      - name: repeat candidate host, released v0.3.1 image
+        id: repeat-candidate
+        if: always() && matrix.treatment == 'candidate'
+        continue-on-error: true
+        uses: nhestrompia/proofci@ce60d3f02136a11a0e2db63bf0be826a2bdfaadd
+        with:
+          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
+          base: ${{ env.FIXTURE_BASE }}
+          image-source: ${{ env.V031_SHA }}
+          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-repeat-r${{ github.run_attempt }}
+
+      - name: Record the repeat invocation end
+        if: always()
+        run: |
+          echo "repeat_finished_ms=$(date +%s%3N)" >> action-timing-evidence/timing.env
+          expected=$(cat action-timing-evidence/expected-image.ref)
+          docker image inspect "$expected" --format '{{.Id}}' > action-timing-evidence/image-id-after-repeat
+          docker image ls --digests > action-timing-evidence/docker-images-after-repeat.txt 2>&1 || true
+          if [ -f action-timing-evidence/docker-events.pid ]; then
+            kill "$(cat action-timing-evidence/docker-events.pid)" 2>/dev/null || true
+          fi
+          df -h > action-timing-evidence/df-after.txt
+
+      - name: Preserve invocation evidence
         if: always()
         env:
-          V031_REPORT: ${{ steps['cold-v031'].outputs.report }}
-          CANDIDATE_REPORT: ${{ steps['cold-candidate'].outputs.report }}
-          V031_PASSED: ${{ steps['cold-v031'].outputs.passed }}
-          CANDIDATE_PASSED: ${{ steps['cold-candidate'].outputs.passed }}
-          V031_OUTCOME: ${{ steps['cold-v031'].outcome }}
-          CANDIDATE_OUTCOME: ${{ steps['cold-candidate'].outcome }}
+          COLD_V031_REPORT: ${{ steps.cold-v031.outputs.report }}
+          COLD_CANDIDATE_REPORT: ${{ steps.cold-candidate.outputs.report }}
+          REPEAT_V031_REPORT: ${{ steps.repeat-v031.outputs.report }}
+          REPEAT_CANDIDATE_REPORT: ${{ steps.repeat-candidate.outputs.report }}
+          COLD_V031_PASSED: ${{ steps.cold-v031.outputs.passed }}
+          COLD_CANDIDATE_PASSED: ${{ steps.cold-candidate.outputs.passed }}
+          REPEAT_V031_PASSED: ${{ steps.repeat-v031.outputs.passed }}
+          REPEAT_CANDIDATE_PASSED: ${{ steps.repeat-candidate.outputs.passed }}
+          COLD_V031_OUTCOME: ${{ steps.cold-v031.outcome }}
+          COLD_CANDIDATE_OUTCOME: ${{ steps.cold-candidate.outcome }}
+          REPEAT_V031_OUTCOME: ${{ steps.repeat-v031.outcome }}
+          REPEAT_CANDIDATE_OUTCOME: ${{ steps.repeat-candidate.outcome }}
+          COLD_IMAGE_PROVENANCE: ${{ steps.cold-candidate.outputs.image-provenance }}
+          COLD_IMAGE_SOURCE: ${{ steps.cold-candidate.outputs.image-source }}
+          COLD_HOST_REF: ${{ steps.cold-candidate.outputs.host-ref }}
+          REPEAT_IMAGE_PROVENANCE: ${{ steps.repeat-candidate.outputs.image-provenance }}
+          REPEAT_IMAGE_SOURCE: ${{ steps.repeat-candidate.outputs.image-source }}
+          REPEAT_HOST_REF: ${{ steps.repeat-candidate.outputs.host-ref }}
           TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
           if [ "$TREATMENT" = v031 ]; then
-            REPORT="$V031_REPORT"; PASSED="$V031_PASSED"; OUTCOME="$V031_OUTCOME"
+            cold_report="$COLD_V031_REPORT"; cold_passed="$COLD_V031_PASSED"; cold_outcome="$COLD_V031_OUTCOME"
+            repeat_report="$REPEAT_V031_REPORT"; repeat_passed="$REPEAT_V031_PASSED"; repeat_outcome="$REPEAT_V031_OUTCOME"
+            {
+              echo "host_ref=$V031_SHA"
+              echo "image_source=$V031_SHA"
+              echo "image_provenance=verified-by-production-resolution"
+            } > action-timing-evidence/trust.env
           else
-            REPORT="$CANDIDATE_REPORT"; PASSED="$CANDIDATE_PASSED"; OUTCOME="$CANDIDATE_OUTCOME"
+            cold_report="$COLD_CANDIDATE_REPORT"; cold_passed="$COLD_CANDIDATE_PASSED"; cold_outcome="$COLD_CANDIDATE_OUTCOME"
+            repeat_report="$REPEAT_CANDIDATE_REPORT"; repeat_passed="$REPEAT_CANDIDATE_PASSED"; repeat_outcome="$REPEAT_CANDIDATE_OUTCOME"
+            {
+              echo "cold_image_provenance=$COLD_IMAGE_PROVENANCE"
+              echo "cold_image_source=$COLD_IMAGE_SOURCE"
+              echo "cold_host_ref=$COLD_HOST_REF"
+              echo "repeat_image_provenance=$REPEAT_IMAGE_PROVENANCE"
+              echo "repeat_image_source=$REPEAT_IMAGE_SOURCE"
+              echo "repeat_host_ref=$REPEAT_HOST_REF"
+            } > action-timing-evidence/trust.env
           fi
-          echo "$REPORT" > action-timing-evidence/report-path
-          echo "$PASSED" > action-timing-evidence/passed
-          echo "$OUTCOME" > action-timing-evidence/step-outcome
+          {
+            echo "cold_report=$cold_report"
+            echo "cold_passed=$cold_passed"
+            echo "cold_outcome=$cold_outcome"
+            echo "repeat_report=$repeat_report"
+            echo "repeat_passed=$repeat_passed"
+            echo "repeat_outcome=$repeat_outcome"
+          } > action-timing-evidence/invocations.env
+          if [ -n "$cold_report" ] && [ -f "$cold_report" ]; then cp "$cold_report" action-timing-evidence/cold-report.json; fi
+          if [ -n "$repeat_report" ] && [ -f "$repeat_report" ]; then cp "$repeat_report" action-timing-evidence/repeat-report.json; fi
           echo "ended_utc=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" > action-timing-evidence/ended.env
-          if [ -n "$REPORT" ] && [ -f "$REPORT" ]; then
-            cp "$REPORT" action-timing-evidence/report.json
-          fi
-          docker image ls --digests > action-timing-evidence/docker-images-after.txt 2>&1 || true
-          df -h > action-timing-evidence/df-after.txt
 
-      - name: Require the passing smoke verdict
+      - name: Validate trust, passing verdicts, and image reuse
         if: always()
+        env:
+          TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
-          test "$(cat action-timing-evidence/step-outcome)" = success
-          test "$(cat action-timing-evidence/passed)" = true
+          . action-timing-evidence/invocations.env
+          test "$cold_outcome" = success
+          test "$cold_passed" = true
+          test "$repeat_outcome" = success
+          test "$repeat_passed" = true
+          test "$(cat action-timing-evidence/image-id-after-cold)" = "$(cat action-timing-evidence/image-id-after-repeat)"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          text = Path('.github/workflows/consumer-benchmark.yml').read_text()
+          offenders = [line for line in text.splitlines() if re.match(r'\s+image:\s', line)]
+          if offenders:
+              raise SystemExit('image override input found in benchmark workflow: ' + repr(offenders))
+          events = Path('action-timing-evidence/docker-events.jsonl').read_text()
+          if re.search(r'"(?:Action|status)":"(?:delete|remove|untag)"', events):
+              raise SystemExit('the repeat invocation removed Docker image state')
+          PY
+          if [ "$TREATMENT" = candidate ]; then
+            . action-timing-evidence/trust.env
+            test "$cold_image_provenance" = verified
+            test "$cold_image_source" = "$V031_SHA"
+            test "$cold_host_ref" = "$CANDIDATE_SHA"
+            test "$repeat_image_provenance" = verified
+            test "$repeat_image_source" = "$V031_SHA"
+            test "$repeat_host_ref" = "$CANDIDATE_SHA"
+          fi
+          expected=$(cat action-timing-evidence/expected-image.ref)
+          docker image inspect "$expected" >/dev/null
+
+      - name: Summarize measured timings
+        if: always()
+        run: python3 scripts/summarize-same-image.py action-timing-evidence
 
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: parallel-oci-smoke-${{ matrix.treatment }}-${{ matrix.case }}-r${{ github.run_attempt }}
+          name: same-image-smoke-${{ matrix.treatment }}-${{ matrix.case }}-r${{ github.run_attempt }}
           path: action-timing-evidence/
           if-no-files-found: error
