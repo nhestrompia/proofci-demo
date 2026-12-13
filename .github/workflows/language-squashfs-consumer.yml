@@ -94,6 +94,7 @@ jobs:
       - name: Check out the trusted measurement harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          path: measurement-harness
           persist-credentials: false
 
       - name: Resolve the immutable language-specific coordinates
@@ -211,7 +212,7 @@ jobs:
             --experiment-signer-workflow "$EXPERIMENT_SIGNER" \
             --experiment-source-ref "$EXPERIMENT_REF" \
             --experiment-source-digest "${{ steps.coordinates.outputs.builder_commit }}" \
-            --trusted-root .github/proofci/trusted_root.jsonl \
+            --trusted-root measurement-harness/.github/proofci/trusted_root.jsonl \
             --warm-workers "$WARM_WORKERS" \
             --skip-smoke
           echo "prepare_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/prepare-timing.env
