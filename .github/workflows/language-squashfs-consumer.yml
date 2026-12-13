@@ -19,8 +19,8 @@ env:
   SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
   PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: 8023f9e4a9dba4f31d74ffbc57faa1623ba1d308
-  PROTOTYPE_VERIFIER_ACTION: 13b0cad76932cfb392b5bb32a60d55c5bae2d78e
+  PROTOTYPE_ACTION: 5fa2fe1d5ba9d9206beb8e254005b8fd3ac8d930
+  PROTOTYPE_VERIFIER_ACTION: 5fa2fe1d5ba9d9206beb8e254005b8fd3ac8d930
   ARTIFACT_BUILDER_COMMIT: 45254e6409420b7388aa867ea504cf97e0f159cc
   EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
   EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
@@ -180,7 +180,7 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@8023f9e4a9dba4f31d74ffbc57faa1623ba1d308
+        uses: nhestrompia/proofci@5fa2fe1d5ba9d9206beb8e254005b8fd3ac8d930
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -193,7 +193,7 @@ jobs:
         id: cold-prototype-verifier
         if: matrix.treatment == 'prototype-verifier'
         continue-on-error: true
-        uses: nhestrompia/proofci@13b0cad76932cfb392b5bb32a60d55c5bae2d78e
+        uses: nhestrompia/proofci@5fa2fe1d5ba9d9206beb8e254005b8fd3ac8d930
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -231,6 +231,8 @@ jobs:
             cp "$report" squashfs-consumer-evidence/report.json
             summary="${report%/report.json}/summary.md"
             [ ! -f "$summary" ] || cp "$summary" squashfs-consumer-evidence/summary.md
+            timing="${report%/report.json}/host-timing.json"
+            [ ! -f "$timing" ] || cp "$timing" squashfs-consumer-evidence/host-timing.json
           fi
 
       - name: Clean up the measured runtime
@@ -285,7 +287,7 @@ jobs:
           treatment = os.environ["TREATMENT"]
           expected_image = os.environ["EXPECTED_SOURCE_IMAGE"]
           expected_index = os.environ["EXPECTED_SOURCE_INDEX"]
-          expected_provenance = "verified" if treatment == "production" else "experimental-runner-verified-source"
+          expected_provenance = "verified"
           assert replay.get("image") == "ghcr.io/nhestrompia/proofci-toolchain@" + expected_index, (
               replay.get("image"), expected_index)
           assert replay.get("image_provenance") == expected_provenance, replay.get("image_provenance")
