@@ -16,7 +16,7 @@ env:
 
 jobs:
   measure:
-    name: ${{ matrix.treatment }} ${{ matrix.case }} same-image
+    name: ${{ matrix.treatment }} ${{ matrix.case }} s${{ matrix.sample }} same-image
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -24,6 +24,7 @@ jobs:
       matrix:
         treatment: [v031, candidate]
         case: [ledger, uniswap]
+        sample: [1, 2, 3]
     steps:
       - name: Check out the benchmark harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +43,7 @@ jobs:
           {
             echo "case=${{ matrix.case }}"
             echo "treatment=${{ matrix.treatment }}"
+            echo "sample=${{ matrix.sample }}"
             echo "run_id=${{ github.run_id }}"
             echo "run_attempt=${{ github.run_attempt }}"
             echo "runner_name=${{ runner.name }}"
@@ -102,7 +104,7 @@ jobs:
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
-          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-cold-r${{ github.run_attempt }}
+          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-cold-r${{ github.run_attempt }}
 
       - name: cold candidate host, released v0.3.1 image
         id: cold-candidate
@@ -113,7 +115,7 @@ jobs:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
           image-source: ${{ env.V031_SHA }}
-          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-cold-r${{ github.run_attempt }}
+          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-cold-r${{ github.run_attempt }}
 
       - name: Record the cold invocation end
         if: always()
@@ -135,7 +137,7 @@ jobs:
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
-          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-repeat-r${{ github.run_attempt }}
+          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-repeat-r${{ github.run_attempt }}
 
       - name: repeat candidate host, released v0.3.1 image
         id: repeat-candidate
@@ -146,7 +148,7 @@ jobs:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
           image-source: ${{ env.V031_SHA }}
-          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-repeat-r${{ github.run_attempt }}
+          artifact-name: proofci-report-same-image-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-repeat-r${{ github.run_attempt }}
 
       - name: Record the repeat invocation end
         if: always()
@@ -259,6 +261,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: same-image-smoke-${{ matrix.treatment }}-${{ matrix.case }}-r${{ github.run_attempt }}
+          name: same-image-smoke-${{ matrix.treatment }}-${{ matrix.case }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
           path: action-timing-evidence/
           if-no-files-found: error
