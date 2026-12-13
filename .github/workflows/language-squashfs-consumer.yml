@@ -262,6 +262,7 @@ jobs:
         if: always()
         env:
           EXPECTED_SOURCE_IMAGE: ${{ steps.coordinates.outputs.source_image }}
+          EXPECTED_SOURCE_INDEX: ${{ steps.coordinates.outputs.source_index }}
           TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
@@ -283,10 +284,17 @@ jobs:
           replay = report.get("replay_context") or {}
           treatment = os.environ["TREATMENT"]
           expected_image = os.environ["EXPECTED_SOURCE_IMAGE"]
+          expected_index = os.environ["EXPECTED_SOURCE_INDEX"]
           expected_provenance = "verified" if treatment == "production" else "experimental-runner-verified-source"
-          assert replay.get("image") == expected_image, (replay.get("image"), expected_image)
+          assert replay.get("image") == "ghcr.io/nhestrompia/proofci-toolchain@" + expected_index, (
+              replay.get("image"), expected_index)
           assert replay.get("image_provenance") == expected_provenance, replay.get("image_provenance")
           assert replay.get("image_provenance") != "override"
+          if treatment != "production":
+              with open("squashfs-consumer-evidence/prototype-ready.json") as handle:
+                  ready = json.load(handle)
+              assert ready.get("source_image") == expected_image, (ready.get("source_image"), expected_image)
+              assert ready.get("source_index") == expected_index, (ready.get("source_index"), expected_index)
           PY
 
       - name: Upload squashfs consumer evidence
