@@ -415,7 +415,15 @@ jobs:
               assert ready.get("runner_image") == os.environ["EXPECTED_RUNNER_IMAGE"], (ready.get("runner_image"), os.environ["EXPECTED_RUNNER_IMAGE"])
               assert ready.get("source_image") == expected_image, (ready.get("source_image"), expected_image)
               assert ready.get("source_index") == expected_index, (ready.get("source_index"), expected_index)
-              assert all(value == "verified" for value in (ready.get("provenance") or {}).values()), ready.get("provenance")
+              expected_provenance = {
+                  "artifact_direct": "verified",
+                  "production_index": "verified",
+                  "production_index_member": "verified",
+                  "root": "verified",
+                  "runner_image_direct": "verified",
+                  "trust_roots": "gh-official",
+              }
+              assert ready.get("provenance") == expected_provenance, ready.get("provenance")
               timings = ready.get("timings") or {}
               assert timings.get("artifact_direct_attestation_seconds") is not None, timings
               assert timings.get("artifact_attestation_seconds") is not None, timings
