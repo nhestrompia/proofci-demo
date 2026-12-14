@@ -1,15 +1,9 @@
 name: ProofCI language squashfs consumer experiment
 on:
   push:
-    branches: [bench/cold-language-squashfs-positive, bench/cold-language-squashfs-negative]
+    branches: [bench/squashfs-trust-policy-positive-20261214, bench/squashfs-trust-policy-negative-20261214]
   workflow_dispatch:
     inputs:
-      artifact_compressor:
-        description: squashfs artifact compressor to measure
-        required: true
-        default: lz4
-        type: choice
-        options: [lz4, zstd]
       warm_workers:
         description: background hot-file warming workers
         required: true
@@ -24,7 +18,7 @@ on:
         options: ["12", "24", "32"]
 
 concurrency:
-  group: proofci-consumer-measure-20261212
+  group: proofci-squashfs-trust-policy-consumer-20261214
   cancel-in-progress: false
 
 permissions:
@@ -34,16 +28,15 @@ permissions:
 
 env:
   CONTROL_NAME: ${{ contains(github.ref_name, 'negative') && 'negative' || 'positive' }}
-  ARTIFACT_COMPRESSOR: ${{ inputs.artifact_compressor || 'lz4' }}
+  ARTIFACT_COMPRESSOR: lz4
   WARM_WORKERS: ${{ inputs.warm_workers || '2' }}
   FIXTURE_BASE: b458b98c18bc0f59bd27ce36a6a967574734c6ae
-  SOURCE_COMMIT: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
+  SOURCE_COMMIT: 604d54b5fb217f3c9fe1aa95acace61b7aad04bf
   PRODUCTION_REPOSITORY: ghcr.io/nhestrompia/proofci-toolchain
-  PRODUCTION_ACTION: 33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
-  PROTOTYPE_ACTION: 7cf4e66e502df9326e38dc8b9c5070f7a9b25334
-  PROTOTYPE_VERIFIER_ACTION: 7cf4e66e502df9326e38dc8b9c5070f7a9b25334
-  EXPERIMENT_REF: refs/heads/t3/cold-language-squashfs
-  EXPERIMENT_SIGNER: nhestrompia/proofci/.github/workflows/squashfs-artifact.yml
+  PRODUCTION_ACTION: 604d54b5fb217f3c9fe1aa95acace61b7aad04bf
+  CONSUMER_ACTION: bd2bad9792e454b6ab8e98b4ffc28fd95b49d213
+  ARTIFACT_BUILDER: 6e9f7cd5b4f0dd8bf997b8d692dfcad16694af43
+  EXPERIMENT_REF: refs/heads/t3/squashfs-trust-policy-1
 
 jobs:
   measure:
@@ -55,12 +48,9 @@ jobs:
       max-parallel: 4
       matrix:
         arch: [amd64, arm64]
-        treatment: [production, prototype, prototype-verifier]
+        treatment: [production, prototype]
         case: [ledger, uniswap]
         sample: [1, 2]
-        exclude:
-          - treatment: prototype-verifier
-            case: uniswap
     steps:
       - name: Require a cold ProofCI image store
         run: |
@@ -76,8 +66,10 @@ jobs:
             echo "arch=${{ matrix.arch }}"
             echo "case=${{ matrix.case }}"
             echo "treatment=${{ matrix.treatment }}"
-            echo "candidate_action_ref=${{ matrix.treatment == 'prototype-verifier' && env.PROTOTYPE_VERIFIER_ACTION || env.PROTOTYPE_ACTION }}"
-            echo "verifier_overlay=${{ matrix.treatment == 'prototype-verifier' && 'true' || 'false' }}"
+            echo "candidate_action_ref=${{ matrix.treatment == 'production' && env.PRODUCTION_ACTION || env.CONSUMER_ACTION }}"
+            echo "artifact_builder_commit=${ARTIFACT_BUILDER}"
+            echo "signed_builder_ref=${EXPERIMENT_REF}"
+            echo "production_main_advanced_disclosure=a7a8bea9f95645c3f6db27cdea545be57c8e3991"
             echo "sample=${{ matrix.sample }}"
             echo "control=${CONTROL_NAME}"
             echo "artifact_compressor=${ARTIFACT_COMPRESSOR}"
@@ -108,67 +100,41 @@ jobs:
           case "$MATRIX_CASE-$MATRIX_ARCH-$ARTIFACT_COMPRESSOR" in
             ledger-amd64-lz4)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:7e28b45bbc54e9d77871841e167be3c078227c6ac8f2d317286154e46bd3721f"
-              source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
-              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
-              builder_commit=a7b7c9620beb182dafe68d273a6c75dc9615f10d
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:3a972bc0b6fd97db9f83b83749488832b1d799947096c577e911873559ff68d5"
+              source_index="sha256:2b3d6e67a79390c93b6c4917cffad3a232b9f6ddeb2e665dd6021e8f8d41e5c0"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:b19ccab11943c3535057b4d570cbf91a39c407b3b67ee92dcccd40ed56f2820b"
+              runner_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:43f43e15345e118bcaacbbdd1bc639844543c77f933f0f5c529b4624529b6a16"
               ;;
             ledger-arm64-lz4)
               language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b4af2821faeb27cd318ba9084caf013c6e8271ee4a3c3218d8e2f88155bac14"
-              source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
-              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
-              builder_commit=a7b7c9620beb182dafe68d273a6c75dc9615f10d
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:028da4765971a0704fcad68dfca59f9a8a2dc6a8f191216463c16eb8f0cb708b"
+              source_index="sha256:2b3d6e67a79390c93b6c4917cffad3a232b9f6ddeb2e665dd6021e8f8d41e5c0"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:2559c2906509421f3add9442a4514962fc47ae140df618fc13741cff756885e7"
+              runner_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:e9f7d57402ff488fc4c63ca19ef5b4761aaa9429c0225b4aebed42d41fe91c65"
               ;;
             uniswap-amd64-lz4)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:3dba033a61a449499d71b712b321d38f19219a6532592b009065d6fff9a7af63"
-              source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
-              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
-              builder_commit=a7b7c9620beb182dafe68d273a6c75dc9615f10d
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:6487644bb7cf2933eb1847d9d1a1e06122d7cbbbff23c74e396a89f4e893a517"
+              source_index="sha256:b3653dbc803db60994831ae63ee9d39d9d102b68e3b414d89a26c5b4f3fa3f15"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:670e09dae157c2e66000ceb6a265be4391c0cbc5121c3e64e2defd665b1a5a12"
+              runner_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:abeed6e47d16c0132a1abd7e223f6a7745b1fcad9b55ef4a12019a162087c9ae"
               ;;
             uniswap-arm64-lz4)
               language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:91d329706e066ff06c2628680f3eb9ba9f5dc6862299e127ccf4ac4d3b6cf9cf"
-              source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
-              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
-              builder_commit=a7b7c9620beb182dafe68d273a6c75dc9615f10d
-              ;;
-            ledger-amd64-zstd)
-              language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:6855f1898ba7280cfac3eb3544788c488708dc8dff81899613daf34153bfb526"
-              source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
-              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:5b7e5c5b532bd15f12ad911b453eb94057a58bc9ee9aec4817acb95855e80081"
-              builder_commit=2544deb8d130d3e1e76e4ac5a8dc0cc0cac3b1f1
-              ;;
-            ledger-arm64-zstd)
-              language=rust
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:665e47fdbe384bba6d6e512eb4da5ff8caa30c4c929639fc72969cb9234498ae"
-              source_index="sha256:1c92fc41b4c842b717a4951ba18d790bc0475413516487555ba979dc29160812"
-              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:df3bd832ae88f6f05060b8932c9d9f4f8be38424301014a6c8b9e6323f0cef35"
-              builder_commit=2544deb8d130d3e1e76e4ac5a8dc0cc0cac3b1f1
-              ;;
-            uniswap-amd64-zstd)
-              language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:5e09a74f3b0c40a9f0f575bb2dae0098540324fcefcfe82cb609d6337a102fa3"
-              source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
-              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:00b2f14c38bb2c841b168e4e21c7fab50d83eb61ba9f0be6b8ea201693af5ba8"
-              builder_commit=2544deb8d130d3e1e76e4ac5a8dc0cc0cac3b1f1
-              ;;
-            uniswap-arm64-zstd)
-              language=typescript
-              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:872a0556a9b823ae21eee274ed904693e0ab1aa01a09c1a27b70ba8da43dd82d"
-              source_index="sha256:115f216c98f3cf5d0dd770585e62063f2b3d6a4c6323604bbee198c9f1ca9f28"
-              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0d8d0926a1795e8534ee1ea1a5dba4f84cfe4c6906676eea6ba2441a2cd61623"
-              builder_commit=2544deb8d130d3e1e76e4ac5a8dc0cc0cac3b1f1
+              artifact="ghcr.io/nhestrompia/proofci-toolchain@sha256:f0b1b0db0ffdb112a696731f4f9db039e817dcc664051e99e6e63f0f28f946ca"
+              source_index="sha256:b3653dbc803db60994831ae63ee9d39d9d102b68e3b414d89a26c5b4f3fa3f15"
+              source_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:2b57a625d0bca384a1833d78e1b509f19bd7065cb7f518104115a50fd112d87a"
+              runner_image="ghcr.io/nhestrompia/proofci-toolchain@sha256:0642cb81fbed21063c1a91bf844b9b9ab19174c7d28a24bba5d123d655f27b42"
               ;;
             *) echo "::error::unknown case/architecture/compressor"; exit 1 ;;
           esac
+          builder_commit="$ARTIFACT_BUILDER"
           {
             echo "language=$language"
             echo "artifact=$artifact"
             echo "source_index=$source_index"
             echo "source_image=$source_image"
+            echo "runner_image=$runner_image"
             echo "builder_commit=$builder_commit"
           } | tee squashfs-consumer-evidence/coordinates.env >> "$GITHUB_OUTPUT"
 
@@ -177,7 +143,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nhestrompia/proofci
-          ref: ${{ matrix.treatment == 'prototype-verifier' && env.PROTOTYPE_VERIFIER_ACTION || env.PROTOTYPE_ACTION }}
+          ref: ${{ env.CONSUMER_ACTION }}
           path: proofci-experiment
           persist-credentials: false
 
@@ -202,7 +168,6 @@ jobs:
           echo "prepare_started_epoch_ms=$(date +%s%3N)" > squashfs-consumer-evidence/prepare-timing.env
           python3 proofci-experiment/experimental/squashfs/prototype_ready.py \
             --artifact "$ARTIFACT" \
-            --production-repository "$PRODUCTION_REPOSITORY" \
             --source-commit "$SOURCE_COMMIT" \
             --source-index "$SOURCE_INDEX" \
             --source-image "$SOURCE_IMAGE" \
@@ -210,24 +175,24 @@ jobs:
             --language "$LANGUAGE" \
             --work "$work" \
             --out squashfs-consumer-evidence/prototype-ready.json \
-            --experiment-signer-workflow "$EXPERIMENT_SIGNER" \
-            --experiment-source-ref "$EXPERIMENT_REF" \
-            --experiment-source-digest "${{ steps.coordinates.outputs.builder_commit }}" \
-            --trusted-root measurement-harness/.github/proofci/trusted_root.jsonl \
-            --warm-workers "$WARM_WORKERS" \
-            --skip-smoke
+            --artifact-builder-commit "${{ steps.coordinates.outputs.builder_commit }}" \
+            --warm-workers "$WARM_WORKERS"
           echo "prepare_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/prepare-timing.env
-          cp "$work/source-verification.json" squashfs-consumer-evidence/source-verification.json
           python3 - squashfs-consumer-evidence/prototype-ready.json "$GITHUB_OUTPUT" <<'PY'
           import json
+          import shutil
           import sys
+          from pathlib import Path
 
           report = json.load(open(sys.argv[1]))
           state = report["state"]
+          scratch = Path(state["work"])
+          shutil.copyfile(scratch / "source-verification.json", "squashfs-consumer-evidence/source-verification.json")
           with open(sys.argv[2], "a") as output:
               output.write("image=" + state["image"] + "\n")
               output.write("opt_mount=" + (state.get("opt_mount") or "") + "\n")
               output.write("runner_mount=" + (state.get("runner_mount") or "") + "\n")
+              output.write("work=" + state["work"] + "\n")
           PY
           cp squashfs-consumer-evidence/prototype-ready.json squashfs-consumer-evidence/prototype-ready-preserved.json
 
@@ -238,7 +203,7 @@ jobs:
         id: cold-production
         if: matrix.treatment == 'production'
         continue-on-error: true
-        uses: nhestrompia/proofci@33f3ea0bee8f2c195d0d075f095d9c3c79efaf91
+        uses: nhestrompia/proofci@604d54b5fb217f3c9fe1aa95acace61b7aad04bf
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -248,7 +213,7 @@ jobs:
         id: cold-prototype
         if: matrix.treatment == 'prototype'
         continue-on-error: true
-        uses: nhestrompia/proofci@7cf4e66e502df9326e38dc8b9c5070f7a9b25334
+        uses: nhestrompia/proofci@bd2bad9792e454b6ab8e98b4ffc28fd95b49d213
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -258,23 +223,6 @@ jobs:
           verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
           opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
           runner-host-mount: ${{ steps.prepare.outputs.runner_mount }}
-          artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
-
-      - name: cold squashfs verifier-overlay Action check
-        id: cold-prototype-verifier
-        if: matrix.treatment == 'prototype-verifier'
-        continue-on-error: true
-        uses: nhestrompia/proofci@7cf4e66e502df9326e38dc8b9c5070f7a9b25334
-        with:
-          path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
-          base: ${{ env.FIXTURE_BASE }}
-          runner-image: ${{ steps.prepare.outputs.image }}
-          verified-source-commit: ${{ env.SOURCE_COMMIT }}
-          verified-source-image: ${{ steps.coordinates.outputs.source_image }}
-          verified-source-receipt: ${{ github.workspace }}/squashfs-consumer-evidence/source-verification.json
-          opt-host-mount: ${{ steps.prepare.outputs.opt_mount }}
-          runner-host-mount: ${{ steps.prepare.outputs.runner_mount }}
-          overlay-action-verifier: "true"
           artifact-name: proofci-report-language-squashfs-${{ env.ARTIFACT_COMPRESSOR }}-${{ matrix.treatment }}-${{ matrix.case }}-${{ matrix.arch }}-s${{ matrix.sample }}-r${{ github.run_attempt }}
 
       - name: Preserve the Action verdict
@@ -282,18 +230,14 @@ jobs:
         env:
           PRODUCTION_REPORT: ${{ steps['cold-production'].outputs.report }}
           PROTOTYPE_REPORT: ${{ steps['cold-prototype'].outputs.report }}
-          PROTOTYPE_VERIFIER_REPORT: ${{ steps['cold-prototype-verifier'].outputs.report }}
           PRODUCTION_PASSED: ${{ steps['cold-production'].outputs.passed }}
           PROTOTYPE_PASSED: ${{ steps['cold-prototype'].outputs.passed }}
-          PROTOTYPE_VERIFIER_PASSED: ${{ steps['cold-prototype-verifier'].outputs.passed }}
           TREATMENT: ${{ matrix.treatment }}
         run: |
           set -euo pipefail
           echo "action_ended_epoch_ms=$(date +%s%3N)" >> squashfs-consumer-evidence/action-timing.env
           if [ "$TREATMENT" = production ]; then
             report="$PRODUCTION_REPORT"; passed="$PRODUCTION_PASSED"; outcome="${{ steps['cold-production'].outcome }}"
-          elif [ "$TREATMENT" = prototype-verifier ]; then
-            report="$PROTOTYPE_VERIFIER_REPORT"; passed="$PROTOTYPE_VERIFIER_PASSED"; outcome="${{ steps['cold-prototype-verifier'].outcome }}"
           else
             report="$PROTOTYPE_REPORT"; passed="$PROTOTYPE_PASSED"; outcome="${{ steps['cold-prototype'].outcome }}"
           fi
@@ -308,8 +252,8 @@ jobs:
             timing="${report%/report.json}/host-timing.json"
             [ ! -f "$timing" ] || cp "$timing" squashfs-consumer-evidence/host-timing.json
           fi
-          if [ "$TREATMENT" != production ] && [ -f "$RUNNER_TEMP/proofci-squashfs-consumer/warm-hot-files.json" ]; then
-            cp "$RUNNER_TEMP/proofci-squashfs-consumer/warm-hot-files.json" squashfs-consumer-evidence/warm-hot-files.json
+          if [ "$TREATMENT" != production ] && [ -f "${{ steps.prepare.outputs.work }}/warm-hot-files.json" ]; then
+            cp "${{ steps.prepare.outputs.work }}/warm-hot-files.json" squashfs-consumer-evidence/warm-hot-files.json
           fi
 
       - name: Begin repeat warmed Action timing
@@ -320,7 +264,7 @@ jobs:
         id: repeat-prototype
         if: matrix.treatment == 'prototype' && matrix.sample == 1
         continue-on-error: true
-        uses: nhestrompia/proofci@7cf4e66e502df9326e38dc8b9c5070f7a9b25334
+        uses: nhestrompia/proofci@bd2bad9792e454b6ab8e98b4ffc28fd95b49d213
         with:
           path: ${{ matrix.case == 'ledger' && '.' || 'benchmarks/uniswap' }}
           base: ${{ env.FIXTURE_BASE }}
@@ -353,13 +297,15 @@ jobs:
         if: always()
         env:
           TREATMENT: ${{ matrix.treatment }}
+          PROTOTYPE_WORK: ${{ steps.prepare.outputs.work }}
         run: |
           set -euo pipefail
           start=$(date +%s%3N)
-          if [ "$TREATMENT" != production ] && [ -f "$RUNNER_TEMP/proofci-squashfs-consumer/state.json" ]; then
+          cleanup_status=0
+          if [ "$TREATMENT" != production ] && [ -f "$PROTOTYPE_WORK/state.json" ]; then
             python3 proofci-experiment/experimental/squashfs/cleanup_mount.py \
-              --state "$RUNNER_TEMP/proofci-squashfs-consumer/state.json" \
-              --out squashfs-consumer-evidence/prototype-cleanup.json || true
+              --state "$PROTOTYPE_WORK/state.json" \
+              --out squashfs-consumer-evidence/prototype-cleanup.json || cleanup_status=$?
           fi
           end=$(date +%s%3N)
           {
@@ -370,16 +316,22 @@ jobs:
           docker image ls --digests > squashfs-consumer-evidence/docker-images-after.txt 2>&1 || true
           df -h > squashfs-consumer-evidence/df-after.txt
           free -m > squashfs-consumer-evidence/memory-after.txt 2>&1 || true
-          if [ "$TREATMENT" != production ] && mount | grep -F "$RUNNER_TEMP/proofci-squashfs-consumer"; then
+          if [ "$TREATMENT" != production ] && mount | grep -F "$PROTOTYPE_WORK"; then
             echo "::error::a prototype squashfs mount survived cleanup"
+            exit 1
+          fi
+          if [ "$cleanup_status" -ne 0 ]; then
+            echo "::error::prototype cleanup reported errors"
             exit 1
           fi
 
       - name: Require the expected verdict
         if: always()
         env:
+          EXPECTED_ARTIFACT: ${{ steps.coordinates.outputs.artifact }}
           EXPECTED_SOURCE_IMAGE: ${{ steps.coordinates.outputs.source_image }}
           EXPECTED_SOURCE_INDEX: ${{ steps.coordinates.outputs.source_index }}
+          EXPECTED_RUNNER_IMAGE: ${{ steps.coordinates.outputs.runner_image }}
           TREATMENT: ${{ matrix.treatment }}
           MATRIX_SAMPLE: ${{ matrix.sample }}
         run: |
@@ -455,8 +407,38 @@ jobs:
           if treatment != "production":
               with open("squashfs-consumer-evidence/prototype-ready.json") as handle:
                   ready = json.load(handle)
+              assert ready.get("mode") == "squashfs", ready.get("mode")
+              assert ready.get("fallback") is None, ready.get("fallback")
+              assert ready.get("readonly_smoke") is True, ready.get("readonly_smoke")
+              assert {"ro", "nosuid", "nodev"}.issubset(set(ready.get("mount_options") or [])), ready.get("mount_options")
+              assert ready.get("artifact") == os.environ["EXPECTED_ARTIFACT"], (ready.get("artifact"), os.environ["EXPECTED_ARTIFACT"])
+              assert ready.get("runner_image") == os.environ["EXPECTED_RUNNER_IMAGE"], (ready.get("runner_image"), os.environ["EXPECTED_RUNNER_IMAGE"])
               assert ready.get("source_image") == expected_image, (ready.get("source_image"), expected_image)
               assert ready.get("source_index") == expected_index, (ready.get("source_index"), expected_index)
+              assert all(value == "verified" for value in (ready.get("provenance") or {}).values()), ready.get("provenance")
+              timings = ready.get("timings") or {}
+              assert timings.get("artifact_direct_attestation_seconds") is not None, timings
+              assert timings.get("artifact_attestation_seconds") is not None, timings
+              assert timings.get("runner_attestation_seconds") is not None, timings
+              assert timings.get("production_attestation_seconds") is not None, timings
+              assert timings.get("mount_seconds") is not None and timings["mount_seconds"] >= 0, timings
+              assert timings.get("smoke_seconds") is not None and timings["smoke_seconds"] > 0, timings
+              state = ready.get("state") or {}
+              scratch = Path(state.get("work") or "")
+              assert scratch.name.startswith(".proofci-ready-"), scratch
+              assert scratch.parent == Path(os.environ["RUNNER_TEMP"]) / "proofci-squashfs-consumer", scratch
+              assert scratch != scratch.parent, scratch
+              with open("squashfs-consumer-evidence/source-verification.json") as handle:
+                  source = json.load(handle)
+              assert source.get("source_image") == expected_image, source
+              assert source.get("source_index") == expected_index, source
+              assert source.get("runner_image") == os.environ["EXPECTED_RUNNER_IMAGE"], source
+              assert source.get("artifact") == os.environ["EXPECTED_ARTIFACT"], source
+              with open("squashfs-consumer-evidence/prototype-cleanup.json") as handle:
+                  cleanup = json.load(handle)
+              assert cleanup.get("errors") == [], cleanup
+              assert cleanup.get("cleanup_seconds") is not None and cleanup["cleanup_seconds"] >= 0, cleanup
+              assert not scratch.exists(), "owned prototype scratch survived cleanup"
           if treatment == "prototype" and os.environ.get("MATRIX_SAMPLE") == "1":
               repeat_expected_outcome = "failure" if negative else "success"
               repeat_expected_passed = "false" if negative else "true"
