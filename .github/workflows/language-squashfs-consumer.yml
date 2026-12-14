@@ -411,6 +411,46 @@ jobs:
           treatment = os.environ["TREATMENT"]
           expected_image = os.environ["EXPECTED_SOURCE_IMAGE"]
           expected_index = os.environ["EXPECTED_SOURCE_INDEX"]
+          negative = os.environ.get("CONTROL_NAME") == "negative"
+
+          def assert_correct_verdict(report_path):
+              with open(report_path) as handle:
+                  report = json.load(handle)
+              assert report.get("error") is not True, report.get("notes")
+              guarantees = report.get("guarantees") or []
+              assert guarantees, "the report contains no guarantee verdicts"
+              assert all(not item.get("infrastructure") for item in guarantees), guarantees
+              by_theorem = {item["theorem"]: item for item in guarantees}
+              if not negative:
+                  assert report.get("passed") is True
+                  assert all(item.get("status") == "verified" for item in guarantees), guarantees
+                  return
+              assert report.get("passed") is False
+              if report.get("language") == "rust":
+                  expected_unproven = {"fee_capped", "zero_amount_no_fee"}
+                  expected_verified = {"transfer_conserves", "transfer_rejects_overdraft"}
+                  assert set(by_theorem) == expected_unproven | expected_verified, set(by_theorem)
+                  for theorem in expected_unproven:
+                      item = by_theorem[theorem]
+                      assert item.get("status") == "unproven", item
+                      assert "the proof does not check" in item.get("reason", ""), item.get("reason")
+                      assert "Tactic `split` failed" in item.get("reason", ""), item.get("reason")
+                  for theorem in expected_verified:
+                      assert by_theorem[theorem].get("status") == "verified", by_theorem[theorem]
+              elif report.get("language") == "typescript":
+                  expected_unproven = {"floor_on_tick", "floor_drift_bounded"}
+                  assert set(by_theorem) == expected_unproven | {"tick_spacing_positive"}, set(by_theorem)
+                  assert by_theorem["tick_spacing_positive"].get("status") == "verified"
+                  for theorem in expected_unproven:
+                      item = by_theorem[theorem]
+                      assert item.get("status") == "unproven", item
+                      assert "the proof does not check" in item.get("reason", ""), item.get("reason")
+                      assert "Unknown identifier `pricing_spec`" in item.get("reason", ""), item.get("reason")
+                      assert (item.get("proof_cause") or {}).get("name") == "pricing_spec", item.get("proof_cause")
+              else:
+                  raise AssertionError("unexpected report language " + str(report.get("language")))
+
+          assert_correct_verdict("squashfs-consumer-evidence/report.json")
           assert_verified("squashfs-consumer-evidence/report.json")
           if treatment != "production":
               with open("squashfs-consumer-evidence/prototype-ready.json") as handle:
@@ -418,8 +458,11 @@ jobs:
               assert ready.get("source_image") == expected_image, (ready.get("source_image"), expected_image)
               assert ready.get("source_index") == expected_index, (ready.get("source_index"), expected_index)
           if treatment == "prototype" and os.environ.get("MATRIX_SAMPLE") == "1":
-              assert Path("squashfs-consumer-evidence/repeat-step-outcome").read_text().strip() == "success"
-              assert Path("squashfs-consumer-evidence/repeat-passed").read_text().strip() == "true"
+              repeat_expected_outcome = "failure" if negative else "success"
+              repeat_expected_passed = "false" if negative else "true"
+              assert Path("squashfs-consumer-evidence/repeat-step-outcome").read_text().strip() == repeat_expected_outcome
+              assert Path("squashfs-consumer-evidence/repeat-passed").read_text().strip() == repeat_expected_passed
+              assert_correct_verdict("squashfs-consumer-evidence/repeat-report.json")
               assert_verified("squashfs-consumer-evidence/repeat-report.json")
               repeat_timing = json.loads(Path("squashfs-consumer-evidence/repeat-host-timing.json").read_text())
               assert repeat_timing["fetch_check_seconds"] > 0, repeat_timing
